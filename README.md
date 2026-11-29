@@ -129,7 +129,7 @@ Custom modes are listed below the built in modes in the "Mode" dropdown.
 - **run_web_search** - searches the web using SearXNG, with Firecrawl, DDG, and Wiby as fallbacks (Relies on curl.exe in the extension's directory, included with the release but not with source)
 - **manage_plan** - tracks progress on multi-step tasks; supports `read` (view plan) and `write` (write/overwrite plan)
 - **search_replace** - makes targeted changes to a file via a list of exact old_string/new_string edits
-- **view_skill** - loads a skill's `SKILL.md` (and optional linked files) from `%APPDATA%\NyoCoder\Skills`
+- **view_skill** - loads a skill's `SKILL.md` (and optional linked files) from `%APPDATA%\NyoCoder\skills`
 - **create_skill** - creates a new skill folder with `SKILL.md`
 - **edit_skill** - updates an existing skill's description and/or instructions
 - **edit_skill_file** - creates or overwrites a supporting file under a skill

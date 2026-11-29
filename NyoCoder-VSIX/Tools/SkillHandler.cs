@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace NyoCoder
 {
     /// <summary>
-    /// Discovers and manages agent skills under %APPDATA%\NyoCoder\Skills.
+    /// Discovers and manages agent skills under %APPDATA%\NyoCoder\skills.
     /// Each skill is a folder containing SKILL.md (YAML frontmatter + markdown body).
     /// </summary>
     internal static class SkillHandler
@@ -27,13 +27,13 @@ namespace NyoCoder
         }
 
         /// <summary>
-        /// Fixed skills root: %APPDATA%\NyoCoder\Skills
+        /// Fixed skills root: %APPDATA%\NyoCoder\skills
         /// </summary>
         public static string GetSkillsDirectory()
         {
             return Path.Combine(
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NyoCoder"),
-                "Skills");
+                "skills");
         }
 
         /// <summary>

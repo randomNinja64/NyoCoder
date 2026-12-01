@@ -3,9 +3,6 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Net;
-using System.Text;
 
 namespace NyoCoder
 {
@@ -112,11 +109,6 @@ namespace NyoCoder
         public const int RecentMessageCount = 3;
         public const int RecentMessageMaxChars = 500;
 
-        static JevDecisionClient()
-        {
-            TlsConfig.EnsureModernProtocols();
-        }
-
         public static JevGateDecision Decide(
             string toolName,
             string arguments,
@@ -131,7 +123,8 @@ namespace NyoCoder
             string apiKey = ConfigHandler.GetJevApiKey();
             string body = BuildRequestJson(model, toolName, arguments, toolDescription, recentMessages);
             string url = baseUrl.Trim().TrimEnd('/');
-            string json = Post(url, apiKey, body);
+            string error;
+            string json = JsonHttpClient.Send(url, apiKey, body, TimeoutMs, out error);
             if (string.IsNullOrEmpty(json))
                 return JevGateDecision.AskUser();
             return ParseResponse(json);
@@ -237,54 +230,6 @@ namespace NyoCoder
             }
 
             return decision;
-        }
-
-        private static string Post(string url, string apiKey, string jsonBody)
-        {
-            string key = apiKey ?? string.Empty;
-            try
-            {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-                request.Method = "POST";
-                request.ContentType = "application/json";
-                request.Accept = "application/json";
-                if (!string.IsNullOrEmpty(key))
-                    request.Headers.Add("Authorization", "Bearer " + key);
-                request.Timeout = TimeoutMs;
-                request.ReadWriteTimeout = TimeoutMs;
-
-                byte[] bytes = Encoding.UTF8.GetBytes(jsonBody ?? "");
-                request.ContentLength = bytes.Length;
-                using (Stream stream = request.GetRequestStream())
-                    stream.Write(bytes, 0, bytes.Length);
-
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-                using (Stream responseStream = response.GetResponseStream())
-                using (StreamReader reader = new StreamReader(responseStream, Encoding.UTF8))
-                    return reader.ReadToEnd();
-            }
-            catch (Exception ex)
-            {
-                if (TlsCurlFallback.CanAttempt(url, CurlClient.GetCurlPath(), ex))
-                {
-                    JObject payload;
-                    try
-                    {
-                        payload = JObject.Parse(jsonBody ?? "{}");
-                    }
-                    catch
-                    {
-                        return null;
-                    }
-
-                    int exitCode;
-                    string body = CurlClient.PostJson(url, key, payload, out exitCode);
-                    if (exitCode == 0 && !string.IsNullOrEmpty(body))
-                        return body;
-                }
-
-                return null;
-            }
         }
     }
 }

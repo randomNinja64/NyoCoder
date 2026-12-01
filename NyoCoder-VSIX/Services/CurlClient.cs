@@ -19,57 +19,36 @@ namespace NyoCoder
         }
 
         /// <summary>
-        /// Sends a GET request using curl.exe and returns the response body. Used as an HTTPS/TLS
-        /// fallback for endpoints (e.g. /models) where .NET's HttpWebRequest fails on legacy
-        /// .NET 4.0. On failure sets <paramref name="exitCode"/> non-zero and returns diagnostic text.
+        /// Buffered JSON request via curl.exe, the HTTPS/TLS fallback where .NET's HttpWebRequest
+        /// fails on legacy .NET 4.0: POSTs <paramref name="jsonBody"/> over a named pipe (the body
+        /// never touches disk), or GETs (e.g. /models) when it is null. curl gives up after
+        /// <paramref name="timeoutMs"/>. Returns the response body; on failure sets
+        /// <paramref name="exitCode"/> non-zero and returns diagnostic text.
         /// </summary>
-        public static string GetJson(string fullUrl, string apiKey, out int exitCode)
+        public static string SendJson(string fullUrl, string apiKey, string jsonBody, int timeoutMs, out int exitCode)
         {
             exitCode = -1;
             try
             {
-                string authHeader = string.IsNullOrEmpty(apiKey)
-                    ? ""
-                    : " -H \"Authorization: Bearer " + apiKey + "\"";
-
-                string arguments = "-s -X GET"
+                string arguments = "-s --max-time " + Math.Max(1, timeoutMs / 1000)
                     + " -H \"Accept: application/json\""
-                    + authHeader
-                    + " \"" + fullUrl + "\"";
+                    + (string.IsNullOrEmpty(apiKey) ? "" : " -H \"Authorization: Bearer " + apiKey + "\"");
 
-                ProcessRunResult result = ProcessRunner.Run(GetCurlPath(), arguments);
-                exitCode = result.ExitCode;
-                return FormatCurlFailure(result);
-            }
-            catch (Exception ex)
-            {
-                exitCode = -1;
-                return "cURL fallback failed: " + ex.Message;
-            }
-        }
-
-        /// <summary>
-        /// Sends a non-streaming JSON POST using curl.exe via a Windows named pipe and returns
-        /// the full response body. Used as an HTTPS/TLS fallback for endpoints (e.g. embeddings)
-        /// where .NET's HttpWebRequest fails on legacy .NET 4.0. Returns the raw body on success;
-        /// on failure sets <paramref name="exitCode"/> non-zero and returns diagnostic text.
-        /// </summary>
-        public static string PostJson(string fullUrl, string apiKey, JObject payload, out int exitCode)
-        {
-            exitCode = -1;
-            string pipeName = "nyocoder_" + Guid.NewGuid().ToString("N");
-            byte[] jsonBytes = Encoding.UTF8.GetBytes(payload.ToString(Formatting.None));
-
-            try
-            {
-                string arguments = "-s -X POST"
-                    + " -H \"Content-Type: application/json\""
-                    + " -H \"Authorization: Bearer " + apiKey + "\""
-                    + " --data-binary \"@\\\\.\\pipe\\" + pipeName + "\""
-                    + " \"" + fullUrl + "\"";
-
-                ProcessRunResult result = ProcessRunner.RunWithNamedPipeStdin(
-                    GetCurlPath(), arguments, pipeName, jsonBytes);
+                ProcessRunResult result;
+                if (jsonBody == null)
+                {
+                    result = ProcessRunner.Run(GetCurlPath(), arguments + " -X GET \"" + fullUrl + "\"");
+                }
+                else
+                {
+                    string pipeName = "nyocoder_" + Guid.NewGuid().ToString("N");
+                    result = ProcessRunner.RunWithNamedPipeStdin(
+                        GetCurlPath(),
+                        arguments + " -X POST -H \"Content-Type: application/json\""
+                            + " --data-binary \"@\\\\.\\pipe\\" + pipeName + "\" \"" + fullUrl + "\"",
+                        pipeName,
+                        Encoding.UTF8.GetBytes(jsonBody));
+                }
 
                 exitCode = result.ExitCode;
                 return FormatCurlFailure(result);

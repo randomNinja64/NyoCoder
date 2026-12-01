@@ -349,13 +349,16 @@ public partial class LLMClient
                         }
                         else if (ConfigHandler.RequiresApprovalBeforeExecute(call.Name))
                         {
+                            // Escaped backslashes out of the way first, so a path like C:\new
+                            // isn't shown with \n as a line break.
                             string formattedArguments = call.Arguments
+                                .Replace("\\\\", "\u0000")
                                 .Replace("\\n", "\n")
                                 .Replace("\\r", "\r")
                                 .Replace("\\t", "\t")
                                 .Replace("\\\"", "\"")
                                 .Replace("\\'", "'")
-                                .Replace("\\\\", "\\");
+                                .Replace("\u0000", "\\");
 
                             approvalResult = ToolApprovalService.Request(call.Name, formattedArguments);
 

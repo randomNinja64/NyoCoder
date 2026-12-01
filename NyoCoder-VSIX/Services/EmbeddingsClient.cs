@@ -2,9 +2,6 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Net;
-using System.Text;
 
 namespace NyoCoder
 {
@@ -18,9 +15,8 @@ namespace NyoCoder
     }
 
     /// <summary>
-    /// Minimal client for an OpenAI-compatible <c>/embeddings</c> endpoint. Mirrors the
-    /// TLS enablement and curl HTTPS fallback used by <see cref="LLMClient"/> so it works on
-    /// legacy .NET 4.0 against llama.cpp / LM Studio / etc.
+    /// Minimal client for an OpenAI-compatible <c>/embeddings</c> endpoint, over
+    /// <see cref="JsonHttpClient"/> (TLS enablement and curl HTTPS fallback).
     /// </summary>
     public class EmbeddingsClient
     {
@@ -43,8 +39,6 @@ namespace NyoCoder
             _apiKey = apiKey ?? string.Empty;
             _model = (model ?? string.Empty).Trim();
             _maxChars = maxChars > 0 ? maxChars : 2048;
-
-            TlsConfig.EnsureModernProtocols();
         }
 
         /// <summary>
@@ -104,9 +98,10 @@ namespace NyoCoder
                 payload["input"] = input;
 
                 string error;
-                string json = PostEmbeddings(payload, out error);
+                string json = JsonHttpClient.Send(
+                    _endpoint.TrimEnd('/') + "/embeddings", _apiKey, payload.ToString(Formatting.None), 120000, out error);
                 if (json == null)
-                    throw new EmbeddingsException(error ?? "Unknown embeddings error.");
+                    throw new EmbeddingsException("Embeddings request failed: " + error);
 
                 float[][] batch = ParseBatch(json, count);
                 for (int i = 0; i < count; i++)
@@ -179,83 +174,6 @@ namespace NyoCoder
             }
 
             return batch;
-        }
-
-        private string PostEmbeddings(JObject payload, out string error)
-        {
-            error = null;
-            string url = _endpoint.TrimEnd('/') + "/embeddings";
-
-            try
-            {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-                request.Method = "POST";
-                request.ContentType = "application/json";
-                if (!string.IsNullOrEmpty(_apiKey))
-                    request.Headers.Add("Authorization", "Bearer " + _apiKey);
-                request.Timeout = 120000;
-                request.ReadWriteTimeout = 120000;
-
-                byte[] bytes = Encoding.UTF8.GetBytes(payload.ToString(Formatting.None));
-                request.ContentLength = bytes.Length;
-                using (Stream stream = request.GetRequestStream())
-                    stream.Write(bytes, 0, bytes.Length);
-
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-                using (Stream responseStream = response.GetResponseStream())
-                using (StreamReader reader = new StreamReader(responseStream, Encoding.UTF8))
-                    return reader.ReadToEnd();
-            }
-            catch (Exception ex)
-            {
-                string httpBody = TryReadWebExceptionBody(ex);
-
-                // curl fallback for HTTPS/TLS failures on legacy .NET 4.0
-                if (TlsCurlFallback.CanAttempt(url, CurlClient.GetCurlPath(), ex))
-                {
-                    int exitCode;
-                    string body = CurlClient.PostJson(url, _apiKey, payload, out exitCode);
-                    if (exitCode == 0 && !string.IsNullOrEmpty(body))
-                        return body;
-                    error = "Embeddings request failed (curl): " + (body ?? httpBody ?? ex.Message);
-                    return null;
-                }
-
-                if (!string.IsNullOrEmpty(httpBody))
-                    error = "Embeddings request failed: " + ex.Message + " — " + httpBody;
-                else
-                    error = "Embeddings request failed: " + ex.Message;
-                return null;
-            }
-        }
-
-        private static string TryReadWebExceptionBody(Exception ex)
-        {
-            WebException webEx = ex as WebException;
-            if (webEx == null || webEx.Response == null)
-                return null;
-
-            try
-            {
-                using (Stream stream = webEx.Response.GetResponseStream())
-                {
-                    if (stream == null)
-                        return null;
-                    using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
-                    {
-                        string body = reader.ReadToEnd();
-                        if (TextNormalization.IsNullOrWhiteSpace(body))
-                            return null;
-                        if (body.Length > 500)
-                            return body.Substring(0, 500) + "...";
-                        return body;
-                    }
-                }
-            }
-            catch
-            {
-                return null;
-            }
         }
     }
 }

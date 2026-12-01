@@ -1,9 +1,6 @@
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Net;
-using System.Text;
 
 namespace NyoCoder
 {
@@ -17,16 +14,10 @@ namespace NyoCoder
     }
 
     /// <summary>
-    /// Minimal client for OpenAI-compatible <c>/models</c>. Mirrors the TLS enablement and
-    /// curl HTTPS fallback used by <see cref="EmbeddingsClient"/>.
+    /// Minimal client for OpenAI-compatible <c>/models</c>, over <see cref="JsonHttpClient"/>.
     /// </summary>
     public static class ModelsClient
     {
-        static ModelsClient()
-        {
-            TlsConfig.EnsureModernProtocols();
-        }
-
         /// <summary>
         /// Fetches model ids from <c>{baseUrl}/models</c>. Throws <see cref="ModelsException"/>
         /// if the server is unreachable or the response is invalid.
@@ -37,55 +28,11 @@ namespace NyoCoder
                 throw new ModelsException("LLM server URL is empty.");
 
             string url = baseUrl.Trim().TrimEnd('/') + "/models";
-            string key = apiKey ?? string.Empty;
-            string body = GetModelsJson(url, key);
+            string error;
+            string body = JsonHttpClient.Send(url, apiKey, null, 30000, out error);
+            if (body == null)
+                throw new ModelsException("Unable to reach /models: " + error);
             return ParseModelIds(body);
-        }
-
-        private static string GetModelsJson(string url, string apiKey)
-        {
-            try
-            {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-                request.Method = "GET";
-                request.Accept = "application/json";
-                if (!string.IsNullOrEmpty(apiKey))
-                    request.Headers.Add("Authorization", "Bearer " + apiKey);
-                request.Timeout = 30000;
-                request.ReadWriteTimeout = 30000;
-
-                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-                using (Stream responseStream = response.GetResponseStream())
-                using (StreamReader reader = new StreamReader(responseStream, Encoding.UTF8))
-                {
-                    if (response.StatusCode != HttpStatusCode.OK)
-                        throw new ModelsException("Models request failed with HTTP " + (int)response.StatusCode + ".");
-                    return reader.ReadToEnd();
-                }
-            }
-            catch (ModelsException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                string httpBody = TryReadWebExceptionBody(ex);
-
-                if (TlsCurlFallback.CanAttempt(url, CurlClient.GetCurlPath(), ex))
-                {
-                    int exitCode;
-                    string body = CurlClient.GetJson(url, apiKey, out exitCode);
-                    if (exitCode == 0 && !string.IsNullOrEmpty(body))
-                        return body;
-                    throw new ModelsException(
-                        "Unable to reach /models (curl): " + (body ?? httpBody ?? ex.Message),
-                        ex);
-                }
-
-                if (!string.IsNullOrEmpty(httpBody))
-                    throw new ModelsException("Unable to reach /models: " + ex.Message + " — " + httpBody, ex);
-                throw new ModelsException("Unable to reach /models: " + ex.Message, ex);
-            }
         }
 
         private static IList<string> ParseModelIds(string body)
@@ -129,35 +76,6 @@ namespace NyoCoder
 
             ids.Sort(StringComparer.OrdinalIgnoreCase);
             return ids;
-        }
-
-        private static string TryReadWebExceptionBody(Exception ex)
-        {
-            WebException webEx = ex as WebException;
-            if (webEx == null || webEx.Response == null)
-                return null;
-
-            try
-            {
-                using (Stream stream = webEx.Response.GetResponseStream())
-                {
-                    if (stream == null)
-                        return null;
-                    using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
-                    {
-                        string body = reader.ReadToEnd();
-                        if (TextNormalization.IsNullOrWhiteSpace(body))
-                            return null;
-                        if (body.Length > 500)
-                            return body.Substring(0, 500) + "...";
-                        return body;
-                    }
-                }
-            }
-            catch
-            {
-                return null;
-            }
         }
     }
 }

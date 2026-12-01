@@ -176,6 +176,7 @@
     <Compile Include="Services\IndexingStatusReporter.cs" />
     <Compile Include="Services\JevDecisionClient.cs" />
     <Compile Include="Services\LLMClient.cs" />
+    <Compile Include="Services\LLMClient.Compaction.cs" />
     <Compile Include="Services\LLMClient.Http.cs" />
     <Compile Include="Services\LLMClient.Request.cs" />
     <Compile Include="Services\SseStreamParser.cs" />

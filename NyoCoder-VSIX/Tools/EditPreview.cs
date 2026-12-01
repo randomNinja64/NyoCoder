@@ -13,7 +13,7 @@ namespace NyoCoder
     /// </summary>
     internal sealed class EditPreview
     {
-        private const int InlinePreviewMaxChars = 100000;
+        private const int InlinePreviewMaxChars = 4000000;
 
         private readonly string _filePath;
         private readonly SearchReplaceTool.ApplyResult _preview;

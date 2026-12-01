@@ -274,9 +274,13 @@ namespace NyoCoder
                     catch (Exception) { }
                 }
 
-                // The input bar shows Send again now the run is over.
+                // The input bar shows Send again now the run is over; in the background,
+                // the reply is marked until the chat is shown.
                 if (session == _session)
                     UpdateInputControls();
+                else if (!session.DiscardTurn && _sessions.Contains(session))
+                    session.HasUnseenReply = true;
+                OnSessionStateChanged(session);
 
                 // Results that finished after the turn's last look at them.
                 StartBackgroundTurnIfReady(session);
@@ -456,10 +460,14 @@ namespace NyoCoder
             {
                 ChatSession session = _sessions.All[i];
                 if (!listed.Contains(session) && !session.IsBlank)
-                    _historyEntries.Add(new HistoryChat(session.Title ?? NewChatTitle, session.ChatPath, session));
+                    _historyEntries.Add(new HistoryChat(session.Title ?? NewChatTitle, session.ChatPath, session, false));
             }
             foreach (ChatHistoryEntry entry in saved)
-                _historyEntries.Add(new HistoryChat(entry.Title, entry.Path, _sessions.FindByPath(entry.Path)));
+            {
+                ChatSession session = _sessions.FindByPath(entry.Path);
+                _historyEntries.Add(new HistoryChat(entry.Title, entry.Path, session,
+                    session == null && _unseenChats.Contains(entry.Path)));
+            }
 
             if (!enabled)
                 HistoryEmptyText.Text = "Chat history is off: set Chat History in the Context options.";
@@ -527,6 +535,7 @@ namespace NyoCoder
                 return;
             }
 
+            _unseenChats.Remove(entry.Path);
             OpenSavedChat(entry.Path);
             CloseHistory();
         }
@@ -594,6 +603,7 @@ namespace NyoCoder
 
             if (entry.Path != null)
             {
+                _unseenChats.Remove(entry.Path);
                 try
                 {
                     File.Delete(entry.Path);

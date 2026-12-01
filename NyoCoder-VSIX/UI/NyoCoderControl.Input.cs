@@ -211,6 +211,7 @@ namespace NyoCoder
                 return;
             if (!session.Context.TryBeginRun())
                 return;
+            OnSessionStateChanged(session);
 
             if (session == _session)
                 SetInputBarGenerationMode(true);
@@ -234,6 +235,7 @@ namespace NyoCoder
             // Check if an AI request is already running
             if (!session.Context.TryBeginRun())
                 return;
+            OnSessionStateChanged(session);
 
             // Get attached image before clearing
             string attachedImage = session.AttachedImage;
@@ -250,6 +252,7 @@ namespace NyoCoder
                 if (newClient == null)
                 {
                     session.Context.EndRun();
+                    OnSessionStateChanged(session);
                     ShowInputBar();
                     return;
                 }

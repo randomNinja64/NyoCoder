@@ -25,10 +25,12 @@ namespace NyoCoder
 
                     // UTF-8 without a BOM: a BOM breaks the first line of .bat/.cmd files.
                     File.WriteAllText(expandedPath, newContent, new UTF8Encoding(false));
-                    EditorService.TryOpenFileInVisualStudio(expandedPath);
 
                     if (!ConfigHandler.RequiresApprovalAfterPreview("write_file"))
                     {
+                        // A chat in the background leaves the editor alone.
+                        if (ChatContext.CurrentIsShown)
+                            EditorService.TryOpenFileInVisualStudio(expandedPath);
                         string projectDetail;
                         if (EditorService.TryAddFileToProject(expandedPath, out projectDetail))
                             return "File written successfully: " + expandedPath + "\n" + projectDetail;
@@ -42,7 +44,9 @@ namespace NyoCoder
                         StringBuilder newFileArgs = new StringBuilder();
                         newFileArgs.AppendLine("Create this new file?");
                         newFileArgs.AppendLine("File: " + expandedPath);
-                        newFileApproval = ToolApprovalService.Request("write_file", newFileArgs.ToString());
+                        // Opened in the editor while the chat asking is shown.
+                        newFileApproval = ToolApprovalService.Request("write_file", newFileArgs.ToString(),
+                            EditPreview.ForNewFile(expandedPath));
                         if (newFileApproval == ApprovalResult.Stopped)
                             newFileRejectedMsg = "Session stopped by user. File deleted.";
                     }
@@ -105,8 +109,7 @@ namespace NyoCoder
                     return "File written successfully: " + expandedPath;
                 }
 
-                EditorService.TryOpenFileInVisualStudio(expandedPath);
-
+                // The preview opens the file in the editor while the chat asking is shown.
                 DiffApprovalHelper.Result flow = DiffApprovalHelper.RunAfterPreview(
                     "write_file",
                     res,

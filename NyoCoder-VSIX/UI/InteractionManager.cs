@@ -43,6 +43,12 @@ namespace NyoCoder
         private readonly Action _startBlock;
         private bool _hasPrompt;
 
+        // The chat is shown (Attach): its prompt, and an edit's preview, are on screen.
+        private bool _attached;
+
+        // The file edit the pending approval is for, or null. In the editor while attached.
+        private EditPreview _pendingEdit;
+
         // Shared synchronization — only one interaction pending at a time.
         private ManualResetEvent _pendingWaitHandle;
         private ApprovalResult _approvalResult;
@@ -93,6 +99,30 @@ namespace NyoCoder
             if (_scrollToBottom != null) _scrollToBottom();
         }
 
+        /// <summary>The chat is shown: a pending edit's preview goes in the editor. UI thread.</summary>
+        public void Attach()
+        {
+            _attached = true;
+            ShowPendingEdit();
+        }
+
+        /// <summary>Another chat is shown: a pending edit's preview comes out of the editor. UI thread.</summary>
+        public void Detach()
+        {
+            _attached = false;
+            if (_pendingEdit != null)
+                _pendingEdit.Hide();
+        }
+
+        // An edit whose file changed meanwhile no longer applies: it is turned down without asking.
+        private void ShowPendingEdit()
+        {
+            if (!_attached || _pendingEdit == null || _pendingEdit.Show())
+                return;
+            _appendText("[The file changed since this edit was proposed]\n");
+            SetApprovalResult(ApprovalResult.Rejected);
+        }
+
         // ── Tool approval ──────────────────────────────────────────────
 
         /// <summary>
@@ -101,12 +131,21 @@ namespace NyoCoder
         /// </summary>
         public ApprovalResult RequestToolApproval(string toolName, string arguments)
         {
+            return RequestToolApproval(toolName, arguments, null);
+        }
+
+        /// <summary>
+        /// As <see cref="RequestToolApproval(string, string)"/>, for a file edit whose preview
+        /// is in the editor while the chat is shown.
+        /// </summary>
+        public ApprovalResult RequestToolApproval(string toolName, string arguments, EditPreview edit)
+        {
             using (var waitHandle = new ManualResetEvent(false))
             {
                 _pendingWaitHandle = waitHandle;
                 _approvalResult = ApprovalResult.Rejected;
 
-                EditorService.InvokeOnUIThread(() => ShowApprovalUI(toolName, arguments));
+                EditorService.InvokeOnUIThread(() => ShowApprovalUI(toolName, arguments, edit));
 
                 waitHandle.WaitOne();
                 _pendingWaitHandle = null;
@@ -115,7 +154,7 @@ namespace NyoCoder
             }
         }
 
-        private void ShowApprovalUI(string toolName, string arguments)
+        private void ShowApprovalUI(string toolName, string arguments, EditPreview edit)
         {
             _startBlock();
             _appendText("[Approval Required] " + toolName);
@@ -128,6 +167,8 @@ namespace NyoCoder
             _buttonPanel.Children.Add(CreateStandardButton("Stop", OnStopButton));
 
             PromptShown();
+            _pendingEdit = edit;
+            ShowPendingEdit();
         }
 
         private void OnApprovalYes(object sender, RoutedEventArgs e) { SetApprovalResult(ApprovalResult.Approved); }
@@ -329,6 +370,8 @@ namespace NyoCoder
 
         private void HideInteractionUI()
         {
+            // Answered: the edit's caller takes its preview back, or applies over it.
+            _pendingEdit = null;
             _buttonPanel.Children.Clear();
             _hasPrompt = false;
             _promptChanged();

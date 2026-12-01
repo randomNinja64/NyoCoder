@@ -5,11 +5,13 @@ namespace NyoCoder
 {
     /// <summary>
     /// Shared post-preview approval flow for file-editing tools: inline diff preview,
-    /// user approval, restore on reject, apply on approve.
+    /// user approval, restore on reject, apply on approve. The preview is in the editor
+    /// only while the chat asking is shown (see <see cref="EditPreview"/>).
     /// </summary>
     internal static class DiffApprovalHelper
     {
-        private const int InlinePreviewMaxChars = 100000;
+        private const string StaleMessage =
+            "The file changed after this edit was proposed. No changes applied; read the file again before editing it.";
 
         internal sealed class Result
         {
@@ -34,16 +36,28 @@ namespace NyoCoder
                 NotApprovedMessage = "Rejected by user. No changes applied."
             };
 
-            bool previewShownInline = TryShowInlinePreview(preview, filePath);
-            result.Approval = RequestApproval(toolName, filePath, preview.PreviewDiff, out result.ApprovalUiUnavailable, out result.NotApprovedMessage);
+            EditPreview edit = new EditPreview(filePath, preview, restoreContent);
+            result.Approval = RequestApproval(toolName, filePath, preview.PreviewDiff, edit, out result.ApprovalUiUnavailable, out result.NotApprovedMessage);
 
-            if (result.Approval != ApprovalResult.Approved)
+            bool previewShownInline = false;
+            EditorService.InvokeOnUIThread(() =>
             {
-                RevertPreview(filePath, previewShownInline, restoreContent);
-                return result;
-            }
+                if (result.Approval == ApprovalResult.Approved)
+                {
+                    previewShownInline = edit.IsShown;
+                    edit.Release();
+                }
+                else
+                {
+                    edit.Hide();
+                }
+            });
 
-            ToolHandler.RaiseDiffPreviewCleared(filePath);
+            if (edit.IsStale)
+                result.NotApprovedMessage = StaleMessage;
+            if (result.Approval != ApprovalResult.Approved)
+                return result;
+
             result.Applied = ApplyApproved(filePath, previewShownInline, applyContent, applyFallback);
             return result;
         }
@@ -55,29 +69,11 @@ namespace NyoCoder
             return EditorService.NormalizeFilePath(filePathFallback) ?? filePathFallback;
         }
 
-        private static bool TryShowInlinePreview(SearchReplaceTool.ApplyResult preview, string filePath)
-        {
-            if (string.IsNullOrEmpty(filePath))
-                return false;
-
-            string original = preview.OriginalContent ?? string.Empty;
-            string updated = preview.NewContent ?? string.Empty;
-            if (original.Length + updated.Length >= InlinePreviewMaxChars)
-                return false;
-
-            SearchReplaceTool.InlinePreview inline = SearchReplaceTool.BuildInlinePreview(preview);
-            if (!EditorService.TrySetOpenDocumentContent(filePath, inline.Content, false))
-                return false;
-
-            if (inline.Spans.Count > 0)
-                ToolHandler.RaiseDiffChangesPreview(filePath, inline.Spans);
-            return true;
-        }
-
         private static ApprovalResult RequestApproval(
             string toolName,
             string filePath,
             string previewDiff,
+            EditPreview edit,
             out bool approvalUiUnavailable,
             out string notApprovedMessage)
         {
@@ -98,17 +94,10 @@ namespace NyoCoder
             if (!string.IsNullOrEmpty(previewDiff))
                 approvalArgs.Append(previewDiff);
 
-            ApprovalResult approvalResult = ToolApprovalService.Request(toolName, approvalArgs.ToString());
+            ApprovalResult approvalResult = ToolApprovalService.Request(toolName, approvalArgs.ToString(), edit);
             if (approvalResult == ApprovalResult.Stopped)
                 notApprovedMessage = "Session stopped by user. No changes applied.";
             return approvalResult;
-        }
-
-        private static void RevertPreview(string filePath, bool previewShownInline, string restoreContent)
-        {
-            ToolHandler.RaiseDiffPreviewCleared(filePath);
-            if (previewShownInline && !string.IsNullOrEmpty(filePath))
-                EditorService.TrySetOpenDocumentContent(filePath, restoreContent ?? string.Empty, false);
         }
 
         private static bool ApplyApproved(string filePath, bool previewShownInline, string applyContent, Func<bool> applyFallback)

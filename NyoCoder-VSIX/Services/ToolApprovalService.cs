@@ -9,7 +9,7 @@ namespace NyoCoder
     /// </summary>
     internal static class ToolApprovalService
     {
-        private static Func<string, string, ApprovalResult> Handler
+        private static Func<string, string, EditPreview, ApprovalResult> Handler
         {
             get
             {
@@ -25,10 +25,19 @@ namespace NyoCoder
 
         public static ApprovalResult Request(string toolName, string arguments)
         {
-            Func<string, string, ApprovalResult> handler = Handler;
+            return Request(toolName, arguments, null);
+        }
+
+        /// <summary>
+        /// Asks for approval of a file edit, with <paramref name="edit"/> in the editor while
+        /// the chat asking is shown.
+        /// </summary>
+        public static ApprovalResult Request(string toolName, string arguments, EditPreview edit)
+        {
+            Func<string, string, EditPreview, ApprovalResult> handler = Handler;
             if (handler == null)
                 return ApprovalResult.Rejected;
-            return handler(toolName, JevGate.PrefixConfidence(arguments));
+            return handler(toolName, JevGate.PrefixConfidence(arguments), edit);
         }
     }
 }

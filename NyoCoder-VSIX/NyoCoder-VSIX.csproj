@@ -198,6 +198,7 @@
     <Compile Include="Tools\CodebaseSearchTool.cs" />
     <Compile Include="Tools\DownloadFileTool.cs" />
     <Compile Include="Tools\DiffApprovalHelper.cs" />
+    <Compile Include="Tools\EditPreview.cs" />
     <Compile Include="Tools\ExternalToolRegistry.cs" />
     <Compile Include="Tools\GrepSearchTool.cs" />
     <Compile Include="Tools\SearchReplaceHandler.cs" />

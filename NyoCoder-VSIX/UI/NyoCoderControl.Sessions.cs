@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace NyoCoder
@@ -21,6 +22,12 @@ namespace NyoCoder
         // Set while ShowSession fills the input from the chat, so the controls' handlers
         // don't treat it as the user's doing (the attach button would open its dialog).
         private bool _showingSession;
+
+        // Saved chats closed with a reply unseen: still bold in the history panel until opened.
+        private readonly HashSet<string> _unseenChats = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // The History button blinks while a chat in the background waits for the user.
+        private bool _historyBlinking;
 
         /// <summary>
         /// A new open chat, in the mode of the chat shown, its prompts and conversation loop
@@ -45,6 +52,7 @@ namespace NyoCoder
                 {
                     if (session == _session)
                         UpdateInputControls();
+                    OnSessionStateChanged(session);
                 },
                 startBlock: session.StartOutputBlock);
             // Setting Stop also aborts whatever the run is blocked on (see StopSignal).
@@ -102,9 +110,16 @@ namespace NyoCoder
         /// </summary>
         private void ShowSession(ChatSession session)
         {
-            if (_session != null)
-                _session.Tokens.Detach();
+            ChatSession previous = _session;
+            if (previous != null)
+            {
+                previous.Context.IsShown = false;       // Its tools leave the editor alone now.
+                previous.Tokens.Detach();
+                previous.InteractionManager.Detach();   // Its edit preview leaves the editor.
+            }
             _session = session;
+            session.Context.IsShown = true;
+            session.HasUnseenReply = false;
 
             // The pane may have been resized while another chat was shown.
             foreach (ChatTurn turn in session.Turns)
@@ -136,6 +151,12 @@ namespace NyoCoder
             if (HistoryPanel.Visibility == Visibility.Visible)
                 SelectCurrentChat();
             ScrollToBottom();
+
+            // An edit waiting for approval in this chat goes in the editor now.
+            session.InteractionManager.Attach();
+            if (previous != null)
+                OnSessionStateChanged(previous);
+            OnSessionStateChanged(session);
         }
 
         /// <summary>
@@ -181,6 +202,8 @@ namespace NyoCoder
         /// </summary>
         private void CloseSession(ChatSession session)
         {
+            if (session.HasUnseenReply && session.ChatPath != null)
+                _unseenChats.Add(session.ChatPath);
             _sessions.Remove(session);
             session.Close();
             if (session == _session)
@@ -190,6 +213,7 @@ namespace NyoCoder
             }
             if (HistoryPanel.Visibility == Visibility.Visible)
                 RefreshHistory();
+            UpdateHistoryButton();
         }
 
         /// <summary>
@@ -212,6 +236,55 @@ namespace NyoCoder
                 if (HistoryPanel.Visibility == Visibility.Visible)
                     RefreshHistory();
             }, Dispatcher);
+        }
+
+        // ── State markers ──────────────────────────────────────────────
+
+        /// <summary>
+        /// <paramref name="session"/> started or finished replying, or began or stopped waiting
+        /// for the user: its history row and the History button show it. UI thread.
+        /// </summary>
+        private void OnSessionStateChanged(ChatSession session)
+        {
+            foreach (HistoryChat row in _historyEntries)
+            {
+                if (row.Session == session)
+                    row.Refresh();
+            }
+            UpdateHistoryButton();
+        }
+
+        /// <summary>The History button blinks while a chat in the background waits for the user. UI thread.</summary>
+        private void UpdateHistoryButton()
+        {
+            int waiting = 0;
+            foreach (ChatSession session in _sessions.All)
+            {
+                if (session != _session && session.InteractionManager.HasPrompt)
+                    waiting++;
+            }
+
+            HistoryButton.ToolTip = waiting == 0 ? "History" : waiting + " chat(s) require your action";
+
+            bool blink = waiting > 0;
+            if (blink == _historyBlinking)
+                return;
+            _historyBlinking = blink;
+            if (!blink)
+            {
+                HistoryButton.BeginAnimation(UIElement.OpacityProperty, null);
+                return;
+            }
+
+            // On half a second, dim half a second. A few frames a second is plenty for a
+            // blink; WPF otherwise redraws at the display's refresh rate.
+            DoubleAnimationUsingKeyFrames animation = new DoubleAnimationUsingKeyFrames();
+            animation.Duration = TimeSpan.FromSeconds(1);
+            animation.RepeatBehavior = RepeatBehavior.Forever;
+            animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+            animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(0.2, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.5))));
+            Timeline.SetDesiredFrameRate(animation, 4);
+            HistoryButton.BeginAnimation(UIElement.OpacityProperty, animation);
         }
 
         // ── Mode and steps, per chat ───────────────────────────────────

@@ -37,6 +37,9 @@ namespace NyoCoder
 
                 if (!ConfigHandler.RequiresApprovalAfterPreview("search_replace"))
                 {
+                    // A chat in the background leaves the editor alone.
+                    if (ChatContext.CurrentIsShown)
+                        SearchReplaceTool.Reveal(preview);
                     if (!SearchReplaceTool.ApplyPreview(preview))
                     {
                         exitCode = 1;

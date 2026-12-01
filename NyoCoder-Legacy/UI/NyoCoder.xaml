@@ -352,9 +352,64 @@
                             </Setter>
                         </Style>
                     </ListBox.ItemContainerStyle>
+                    <ListBox.Resources>
+                        <BooleanToVisibilityConverter x:Key="VisibleWhen"/>
+                    </ListBox.Resources>
+                    <!-- Before the title: a dot blinking while the chat replies, or [!] while it
+                         waits for the user (approval, question, plan review). The title is bold
+                         then, or when a reply came in unseen. -->
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                            <Grid AutomationProperties.ItemStatus="{Binding Status}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="[!]"
+                                           FontWeight="Bold"
+                                           Margin="0,0,4,0"
+                                           Visibility="{Binding NeedsApproval, Converter={StaticResource VisibleWhen}}"/>
+                                <TextBlock Text="&#x25CF;"
+                                           Margin="0,0,4,0"
+                                           Visibility="{Binding IsReplying, Converter={StaticResource VisibleWhen}}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsReplying}" Value="True">
+                                                    <DataTrigger.EnterActions>
+                                                        <BeginStoryboard x:Name="Blink">
+                                                            <!-- A few frames a second is plenty for a blink; WPF
+                                                                 otherwise redraws at the display's refresh rate. -->
+                                                            <Storyboard Timeline.DesiredFrameRate="4">
+                                                                <!-- On half a second, off half a second. -->
+                                                                <DoubleAnimationUsingKeyFrames Storyboard.TargetProperty="Opacity"
+                                                                                               Duration="0:0:1" RepeatBehavior="Forever">
+                                                                    <DiscreteDoubleKeyFrame KeyTime="0:0:0" Value="1"/>
+                                                                    <DiscreteDoubleKeyFrame KeyTime="0:0:0.5" Value="0"/>
+                                                                </DoubleAnimationUsingKeyFrames>
+                                                            </Storyboard>
+                                                        </BeginStoryboard>
+                                                    </DataTrigger.EnterActions>
+                                                    <DataTrigger.ExitActions>
+                                                        <StopStoryboard BeginStoryboardName="Blink"/>
+                                                    </DataTrigger.ExitActions>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsBold}" Value="True">
+                                                    <Setter Property="FontWeight" Value="Bold"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>

@@ -39,11 +39,37 @@ namespace NyoCoder
             get { return _planner; }
         }
 
-        /// <summary>Shows a tool approval prompt in this chat (see <see cref="ToolApprovalService"/>).</summary>
-        public Func<string, string, ApprovalResult> ApprovalHandler { get; set; }
+        /// <summary>
+        /// Shows a tool approval prompt in this chat (see <see cref="ToolApprovalService"/>), with
+        /// a file edit's preview, or null.
+        /// </summary>
+        public Func<string, string, EditPreview, ApprovalResult> ApprovalHandler { get; set; }
 
         /// <summary>Asks the user a question in this chat (ask_user_question); null or empty when cancelled.</summary>
         public Func<string, string[], string> QuestionHandler { get; set; }
+
+        private volatile bool _isShown;
+
+        /// <summary>The chat is the one the tool window shows. Set on the UI thread, read by tools.</summary>
+        public bool IsShown
+        {
+            get { return _isShown; }
+            set { _isShown = value; }
+        }
+
+        /// <summary>
+        /// True when the chat whose run is on this thread is shown, or there is none: files a
+        /// tool works on may be opened in the editor. A chat in the background leaves the
+        /// editor alone.
+        /// </summary>
+        public static bool CurrentIsShown
+        {
+            get
+            {
+                ChatContext chat = _current;
+                return chat == null || chat.IsShown;
+            }
+        }
 
         // 0 = idle, 1 = a run, or something that must not overlap one (a load), is in progress.
         private int _running;

@@ -93,6 +93,9 @@ namespace NyoCoder
         /// <summary>The step counter is up: a plan has unfinished steps, and the turn hasn't hidden it.</summary>
         public bool ShowSteps { get; set; }
 
+        /// <summary>A reply finished while another chat was shown; cleared when this one is.</summary>
+        public bool HasUnseenReply { get; set; }
+
         // ── The saved file ────────────────────────────────────────────
 
         /// <summary>The file the chat saves to, or null for a new chat that hasn't been saved yet.</summary>

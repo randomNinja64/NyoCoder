@@ -101,10 +101,8 @@ namespace NyoCoder
             res.NormalizedFilePath = expandedPath;
             res.Blocks = blocks;
 
-            // Open the file in the editor first so the user sees the changes
-            EditorService.TryOpenFileInVisualStudio(expandedPath);
-
-            // Prefer editing an open document buffer (so VS updates live)
+            // Prefer editing an open document buffer (so VS updates live). The file is opened
+            // in the editor later (Reveal), and only while the chat is shown.
             string original = null;
             EditorService.TryReadOpenDocument(expandedPath, out original);
 
@@ -124,14 +122,20 @@ namespace NyoCoder
             // Build a preview diff even if we fail (helps debugging)
             res.PreviewDiff = BuildUnifiedDiff(res.OriginalContent ?? string.Empty, res.NewContent ?? string.Empty, 200);
 
-            // Scroll to the first change so the user can see where the diff is
-            if (res.Changes.Count > 0)
-            {
-                int firstChangeOffset = res.Changes[0].OriginalIndex;
-                EditorService.TryScrollToOffset(expandedPath, res.OriginalContent, firstChangeOffset);
-            }
-
             return res;
+        }
+
+        /// <summary>
+        /// Opens the edit's file in the editor and scrolls to its first change, so the user
+        /// sees where it is. Only for a chat that is shown (see ChatContext.CurrentIsShown).
+        /// </summary>
+        internal static void Reveal(ApplyResult res)
+        {
+            if (res == null || string.IsNullOrEmpty(res.NormalizedFilePath))
+                return;
+            EditorService.TryOpenFileInVisualStudio(res.NormalizedFilePath);
+            if (res.Changes.Count > 0)
+                EditorService.TryScrollToOffset(res.NormalizedFilePath, res.OriginalContent, res.Changes[0].OriginalIndex);
         }
 
         internal static InlinePreview BuildInlinePreview(ApplyResult res)

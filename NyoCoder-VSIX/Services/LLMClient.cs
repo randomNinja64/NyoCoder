@@ -130,14 +130,11 @@ public partial class LLMClient
         string modeId = ModeIds.Agent,
         Func<string> dequeueSteerMessage = null,
         Action startBlock = null,
-        string context = null)
+        string context = null,
+        bool offerBackground = false)
     {
         FilesModifiedThisTurn = false;
-
-        ChatBlockDisplayMode toolCallDisplay = ConfigHandler.GetToolCallDisplayMode();
-        ChatBlockDisplayMode toolOutputDisplay = ConfigHandler.GetToolOutputDisplayMode();
-        int maxConsecutiveFailedToolCalls = ConfigHandler.GetMaxConsecutiveFailedToolCalls();
-        int consecutiveFailedToolCalls = 0;
+        _offerBackground = offerBackground;
 
         // A summary left as the last message (a stopped turn's prompt was dropped with
         // the summary it carried) rides on this prompt, so two user messages never follow.
@@ -154,6 +151,63 @@ public partial class LLMClient
             Image = image
         };
         this.Conversation.Add(userMsg);
+
+        RunTurn(outputCallback, stopRequested, onSummarized, modeId, dequeueSteerMessage, startBlock);
+    }
+
+    // The main chat offers run_in_background; plan steps, build fixes and summaries don't.
+    private bool _offerBackground;
+
+    /// <summary>
+    /// A turn the chat starts itself, with nothing typed: it gives the model the results of
+    /// background jobs that finished while the chat was idle, and runs until the reply is
+    /// done. False when none were waiting.
+    /// </summary>
+    public bool ProcessBackgroundResults(
+        Action<string> outputCallback,
+        Func<bool> stopRequested,
+        Action<int> onSummarized,
+        string modeId,
+        Func<string> dequeueSteerMessage,
+        Action startBlock)
+    {
+        FilesModifiedThisTurn = false;
+        _offerBackground = true;
+
+        if (!InjectPendingSteerMessages(dequeueSteerMessage, outputCallback, startBlock))
+            return false;
+
+        // A summary left as the last message rides on the results, as on a prompt.
+        int last = this.Conversation.Count - 1;
+        ChatMessage results = this.Conversation[last];
+        this.Conversation.RemoveAt(last);
+        string summary = TakeTrailingSummary(this.Conversation);
+        if (summary != null)
+            results.Context = summary;
+        this.Conversation.Add(results);
+
+        if (outputCallback != null)
+        {
+            if (startBlock != null) startBlock();
+            outputCallback("Assistant: \n");
+        }
+        RunTurn(outputCallback, stopRequested, onSummarized, modeId, dequeueSteerMessage, startBlock);
+        return true;
+    }
+
+    /// <summary>The requests of a turn whose user message is in place, until the reply (and any steering after it) is done.</summary>
+    private void RunTurn(
+        Action<string> outputCallback,
+        Func<bool> stopRequested,
+        Action<int> onSummarized,
+        string modeId,
+        Func<string> dequeueSteerMessage,
+        Action startBlock)
+    {
+        ChatBlockDisplayMode toolCallDisplay = ConfigHandler.GetToolCallDisplayMode();
+        ChatBlockDisplayMode toolOutputDisplay = ConfigHandler.GetToolOutputDisplayMode();
+        int maxConsecutiveFailedToolCalls = ConfigHandler.GetMaxConsecutiveFailedToolCalls();
+        int consecutiveFailedToolCalls = 0;
 
         while (true)
         {
@@ -284,13 +338,13 @@ public partial class LLMClient
                             else
                             {
                                 // User approved - execute the tool
-                                ran = ToolHandler.ExecuteToolCall(call, modeId, out toolContent, out exitCode, out toolImage, out toolImageMime);
+                                ran = RunTool(call, modeId, out toolContent, out exitCode, out toolImage, out toolImageMime);
                             }
                         }
                         else
                         {
                             // Execute the requested tool and capture its output
-                            ran = ToolHandler.ExecuteToolCall(call, modeId, out toolContent, out exitCode, out toolImage, out toolImageMime);
+                            ran = RunTool(call, modeId, out toolContent, out exitCode, out toolImage, out toolImageMime);
                         }
 
                         ConsecutiveToolFailures.Record(
@@ -473,20 +527,92 @@ public partial class LLMClient
     }
 
     /// <summary>
-    /// Injects queued steering messages as one user turn (several queued messages are
-    /// joined, since some chat templates reject two user messages in a row). Returns true
-    /// if any were injected. Must only be called when the conversation is in a valid state
-    /// (after a full tool batch or after an assistant text message — never between
-    /// tool_call and tool results).
+    /// Runs the call, or, when it asks to and may, starts it as a background job: its result
+    /// then says so, and the real one comes later (see InjectPendingSteerMessages). Over the
+    /// mode's limit the call fails instead.
+    /// </summary>
+    private bool RunTool(ToolHandler.ToolCall call, string modeId, out string toolContent, out int exitCode,
+        out string toolImage, out string toolImageMime)
+    {
+        if (!_offerBackground || !BackgroundJobs.Requested(call, modeId))
+            return ToolHandler.ExecuteToolCall(call, modeId, out toolContent, out exitCode, out toolImage, out toolImageMime);
+
+        toolImage = null;
+        toolImageMime = null;
+        int limit = ModeRegistry.GetMaxBackgroundJobs(modeId);
+        int number = BackgroundJobs.Start(call, modeId, limit);
+        if (number == 0)
+        {
+            exitCode = -1;
+            toolContent = ToolHandler.FormatCommandResult(call.Name, "error: background job limit (" + limit + ") reached.", exitCode);
+        }
+        else
+        {
+            exitCode = 0;
+            toolContent = ToolHandler.FormatCommandResult(call.Name, BackgroundJobs.StartedText(number), exitCode);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Stop killed these jobs: their "started" results say so, in case the chat goes on.
+    /// On the conversation thread.
+    /// </summary>
+    internal void MarkStoppedJobs(List<int> numbers)
+    {
+        foreach (int number in numbers)
+        {
+            string started = BackgroundJobs.StartedText(number);
+            for (int i = this.Conversation.Count - 1; i >= 0; i--)
+            {
+                ChatMessage message = this.Conversation[i];
+                if (IsRole(message, "tool") && (message.Content ?? string.Empty).EndsWith(started, StringComparison.Ordinal))
+                {
+                    message.Content += BackgroundJobs.StoppedNote;
+                    this.Conversation[i] = message;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds finished background jobs' results (main chat only) and queued steering messages
+    /// as one user turn: results first, then several queued messages joined, since some chat
+    /// templates reject two user messages in a row. Returns true if anything was added.
+    /// Must only be called when the conversation is in a valid state (after a full tool
+    /// batch or after an assistant text message — never between tool_call and tool results).
+    /// A result doesn't count toward consecutive tool failures.
     /// </summary>
     private bool InjectPendingSteerMessages(Func<string> dequeueSteer, Action<string> outputCallback, Action startBlock = null)
     {
-        if (dequeueSteer == null)
-            return false;
-
+        ChatMessage message = new ChatMessage("user", null);
         StringBuilder joined = new StringBuilder();
+
+        List<BackgroundJobs.Result> results = _offerBackground ? BackgroundJobs.TakeFinished() : new List<BackgroundJobs.Result>();
+        bool hideToolOutput = ConfigHandler.GetToolOutputDisplayMode() == ChatBlockDisplayMode.Hidden;
+        foreach (BackgroundJobs.Result result in results)
+        {
+            string block = BackgroundJobs.ResultText(result);
+            if (joined.Length > 0)
+                joined.Append("\n\n");
+            joined.Append(block);
+            if (result.Image != null) // at most one (see TakeFinished)
+            {
+                message.Image = result.Image;
+                message.ImageMime = result.ImageMime;
+            }
+            if (outputCallback != null)
+            {
+                if (startBlock != null) startBlock();
+                outputCallback(hideToolOutput
+                    ? "[tool output]\nExit Code: " + result.ExitCode + "\n"
+                    : "[tool output]\n" + block.TrimEnd() + "\n[/tool output]\n");
+            }
+        }
+
         string msg;
-        while (!string.IsNullOrEmpty(msg = dequeueSteer()))
+        while (dequeueSteer != null && !string.IsNullOrEmpty(msg = dequeueSteer()))
         {
             if (joined.Length > 0)
                 joined.Append("\n\n");
@@ -501,7 +627,8 @@ public partial class LLMClient
         if (joined.Length == 0)
             return false;
 
-        this.Conversation.Add(new ChatMessage("user", joined.ToString()));
+        message.Content = joined.ToString();
+        this.Conversation.Add(message);
         return true;
     }
 

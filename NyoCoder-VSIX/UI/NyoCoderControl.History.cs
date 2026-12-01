@@ -346,6 +346,9 @@ namespace NyoCoder
                 _discardTurn = false;
                 if (then != null)
                     then();
+
+                // Results that finished after the turn's last look at them.
+                StartBackgroundTurnIfReady();
             }, Dispatcher);
         }
 
@@ -449,6 +452,17 @@ namespace NyoCoder
 
             foreach (LLMClient.ChatMessage message in conversation)
             {
+                // Background jobs' results came in as a user message, and showed as tool output.
+                if (message.Role == "user" && (message.Content ?? string.Empty).StartsWith(BackgroundJobs.ResultPrefix, StringComparison.Ordinal))
+                {
+                    string results = message.Content;
+                    ReplayTurn(hideToolOutput
+                        ? "[tool output]\nExit Code: " + ReplayedExitCode(results) + "\n"
+                        : "[tool output]\n" + results.TrimEnd() + "\n[/tool output]\n");
+                    assistantLabel = true;
+                    continue;
+                }
+
                 if (message.Role == "user")
                 {
                     ReplayTurn("User: " + message.Content + (message.Image != null ? " [Image attached]" : ""));

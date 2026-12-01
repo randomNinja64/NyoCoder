@@ -19,6 +19,9 @@ namespace NyoCoder
         public string[] Tools { get; set; }
         public bool IsBuiltIn { get; set; }
 
+        /// <summary>Background tool calls that may run at once in this mode; 0 turns them off.</summary>
+        public int MaxBackgroundJobs { get; set; }
+
         public ModeDefinition Clone()
         {
             return new ModeDefinition
@@ -28,7 +31,8 @@ namespace NyoCoder
                 SystemPrompt = SystemPrompt,
                 ToolPolicy = ToolPolicy,
                 Tools = Tools != null ? (string[])Tools.Clone() : null,
-                IsBuiltIn = IsBuiltIn
+                IsBuiltIn = IsBuiltIn,
+                MaxBackgroundJobs = MaxBackgroundJobs
             };
         }
     }

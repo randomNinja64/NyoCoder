@@ -174,6 +174,12 @@ namespace NyoCoder
             return false;
         }
 
+        /// <summary>Background tool calls that may run at once in the mode; 0 turns them off.</summary>
+        public static int GetMaxBackgroundJobs(string modeId)
+        {
+            return Get(modeId).MaxBackgroundJobs;
+        }
+
         /// <summary>
         /// Returns editable storage snapshot for the options UI (overrides + custom modes only).
         /// </summary>
@@ -323,6 +329,12 @@ namespace NyoCoder
                 ? ParseToolsArray(obj["tools"])
                 : ModeDefaults.GetDefaultTools(idForDefaults);
 
+            // Missing (a mode saved before the setting existed): the mode's default.
+            int maxBackgroundJobs;
+            JToken jobsToken = obj["maxBackgroundJobs"];
+            if (jobsToken == null || !int.TryParse(jobsToken.ToString(), out maxBackgroundJobs) || maxBackgroundJobs < 0)
+                maxBackgroundJobs = ModeDefaults.GetDefaultMaxBackgroundJobs(idForDefaults);
+
             return new ModeDefinition
             {
                 Id = id,
@@ -330,7 +342,8 @@ namespace NyoCoder
                 SystemPrompt = JsonString(obj, "systemPrompt"),
                 ToolPolicy = toolPolicy,
                 Tools = tools,
-                IsBuiltIn = isBuiltIn
+                IsBuiltIn = isBuiltIn,
+                MaxBackgroundJobs = maxBackgroundJobs
             };
         }
 
@@ -371,6 +384,7 @@ namespace NyoCoder
                     tools.Add(tool);
                 obj["tools"] = tools;
             }
+            obj["maxBackgroundJobs"] = mode.MaxBackgroundJobs;
             return obj;
         }
 
@@ -404,7 +418,8 @@ namespace NyoCoder
                 Tools = overrideDef.ToolPolicy == ModeToolPolicy.AllowList
                     ? GetEffectiveAllowList(overrideDef.Tools, defaults.Tools)
                     : new string[0],
-                IsBuiltIn = true
+                IsBuiltIn = true,
+                MaxBackgroundJobs = overrideDef.MaxBackgroundJobs
             };
         }
 
@@ -428,7 +443,8 @@ namespace NyoCoder
                 SystemPrompt = custom.SystemPrompt ?? string.Empty,
                 ToolPolicy = custom.ToolPolicy,
                 Tools = custom.Tools != null ? (string[])custom.Tools.Clone() : new string[0],
-                IsBuiltIn = false
+                IsBuiltIn = false,
+                MaxBackgroundJobs = custom.MaxBackgroundJobs
             };
         }
 

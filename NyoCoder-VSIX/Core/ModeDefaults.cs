@@ -127,6 +127,12 @@ namespace NyoCoder
             return new string[0];
         }
 
+        /// <summary>Agent runs tool calls in the background by default; other modes start with it off.</summary>
+        public static int GetDefaultMaxBackgroundJobs(string id)
+        {
+            return id == ModeIds.Agent ? 4 : 0;
+        }
+
         public static bool IsDefaultPlanTool(string toolName)
         {
             return !string.IsNullOrEmpty(toolName) && DefaultPlanToolSet.Contains(toolName);
@@ -141,7 +147,8 @@ namespace NyoCoder
                 SystemPrompt = string.Empty,
                 ToolPolicy = GetDefaultToolPolicy(id),
                 Tools = GetDefaultTools(id),
-                IsBuiltIn = true
+                IsBuiltIn = true,
+                MaxBackgroundJobs = GetDefaultMaxBackgroundJobs(id)
             };
         }
     }

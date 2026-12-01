@@ -40,6 +40,7 @@ namespace NyoCoder
             public string Description;
             public string ExecutablePath;
             public List<ToolParameterInfo> Parameters;
+            public bool Backgroundable;
         }
 
         public struct OptionDefinition
@@ -193,6 +194,12 @@ namespace NyoCoder
                     }
                 }
 
+                // A tool with its own parameter of that name keeps it, and runs in the foreground.
+                JToken backgroundable = toolObj["backgroundable"];
+                def.Backgroundable = backgroundable != null && backgroundable.Type == JTokenType.Boolean
+                    && backgroundable.Value<bool>()
+                    && !def.Parameters.Exists(p => p.Name == BackgroundJobs.RunInBackgroundArgument);
+
                 _tools[name] = def;
                 toolNames.Add(name);
             }
@@ -212,6 +219,14 @@ namespace NyoCoder
         {
             EnsureLoaded();
             return _tools.ContainsKey(name);
+        }
+
+        /// <summary>True when the manifest marks the tool backgroundable.</summary>
+        public static bool IsBackgroundable(string name)
+        {
+            EnsureLoaded();
+            ExternalToolDefinition def;
+            return name != null && _tools.TryGetValue(name, out def) && def.Backgroundable;
         }
 
         /// <summary>
@@ -409,9 +424,14 @@ namespace NyoCoder
 
                 JObject stdinPayload = new JObject();
                 stdinPayload["config"] = configObj;
-                stdinPayload["arguments"] = TextNormalization.IsNullOrWhiteSpace(arguments)
+                JToken args = TextNormalization.IsNullOrWhiteSpace(arguments)
                     ? new JObject()
                     : JToken.Parse(arguments);
+                // run_in_background tells NyoCoder how to run the call; the tool gets only the parameters it declared.
+                JObject argsObject = args as JObject;
+                if (def.Backgroundable && argsObject != null)
+                    argsObject.Remove(BackgroundJobs.RunInBackgroundArgument);
+                stdinPayload["arguments"] = args;
 
                 string stdinData = stdinPayload.ToString(Formatting.None);
 

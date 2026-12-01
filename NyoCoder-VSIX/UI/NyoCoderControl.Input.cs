@@ -180,6 +180,27 @@ namespace NyoCoder
         }
 
         /// <summary>
+        /// Gives the model background jobs' results that finished while the chat was idle, in
+        /// a turn of its own. While a turn runs it takes them itself; results that arrive as it
+        /// ends start one here once it's over (OnRunFinished). UI thread.
+        /// </summary>
+        private void StartBackgroundTurnIfReady()
+        {
+            NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
+            if (package == null || !BackgroundJobs.HasFinished || _afterRun != null)
+                return;
+            LLMClient llmClient = package.LlmClient;
+            if (llmClient == null || llmClient.Conversation == null || llmClient.Conversation.Count == 0)
+                return;
+            if (Interlocked.CompareExchange(ref package._isAiRunning, 1, 0) != 0)
+                return;
+
+            SetInputBarGenerationMode(true);
+            StopRequested = false;
+            _dispatcher.RunBackgroundResults(llmClient, SelectedModeId(), package);
+        }
+
+        /// <summary>
         /// Starts a new conversation turn.
         /// </summary>
         private void StartConversation(string message)

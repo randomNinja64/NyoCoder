@@ -98,6 +98,23 @@ namespace NyoCoder
             return !string.IsNullOrEmpty(toolName) && FileModifyingTools.Contains(toolName);
         }
 
+        private static readonly HashSet<string> BackgroundableTools =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "run_shell_command",
+            "download_file"
+        };
+
+        /// <summary>
+        /// True for tools the model may run in the background: the built-in shell and download
+        /// tools, and external tools whose manifest marks them backgroundable.
+        /// </summary>
+        public static bool IsBackgroundable(string toolName)
+        {
+            return (!string.IsNullOrEmpty(toolName) && BackgroundableTools.Contains(toolName))
+                || ExternalToolRegistry.IsBackgroundable(toolName);
+        }
+
         /// <summary>
         /// Built-in tools that approve after showing a diff preview rather than before execution.
         /// </summary>
@@ -405,6 +422,32 @@ namespace NyoCoder
                 toolsArray.Add(externalTool);
             }
 
+            return toolsArray;
+        }
+
+        /// <summary>
+        /// The tools for <paramref name="modeId"/>; with <paramref name="offerBackground"/> and the
+        /// mode's background job limit above 0, backgroundable tools also get run_in_background.
+        /// </summary>
+        public static JArray BuildToolsArray(string modeId, bool offerBackground)
+        {
+            JArray toolsArray = BuildToolsArray(modeId);
+            if (!offerBackground || ModeRegistry.GetMaxBackgroundJobs(modeId) <= 0)
+                return toolsArray;
+
+            foreach (JToken tool in toolsArray)
+            {
+                JObject func = tool["function"] as JObject;
+                JObject parameters = func != null ? func["parameters"] as JObject : null;
+                JObject props = parameters != null ? parameters["properties"] as JObject : null;
+                if (props == null || !IsBackgroundable((string)func["name"]))
+                    continue;
+
+                JObject arg = new JObject();
+                arg["type"] = "boolean";
+                arg["description"] = "Run in the background; the output is sent to you when it finishes.";
+                props[BackgroundJobs.RunInBackgroundArgument] = arg;
+            }
             return toolsArray;
         }
 

@@ -201,7 +201,8 @@ namespace NyoCoder
                         modeId: modeId,
                         dequeueSteerMessage: _steerer.TryDequeue,
                         startBlock: _startBlock,
-                        context: context
+                        context: context,
+                        offerBackground: true
                     );
 
                     ApplyMarkdownIfEnabled();
@@ -238,6 +239,7 @@ namespace NyoCoder
                     }
 
                     _appendText(Environment.NewLine);
+                    StopBackgroundJobsIfStopped(llmClient);
                     NotifyTurnEnding(llmClient, autoRagQuery, isNewSession);
                     _showInputBar();
                     _scrollToBottom();
@@ -254,6 +256,7 @@ namespace NyoCoder
                             MessageBoxButton.OK,
                             MessageBoxImage.Error);
                     }, _dispatcher);
+                    StopBackgroundJobsIfStopped(llmClient);
                     NotifyTurnEnding(llmClient, builtMessage != null ? builtMessage.Query : string.Empty, isNewSession);
                     _showInputBar();
                     _scrollToBottom();
@@ -268,6 +271,55 @@ namespace NyoCoder
                         finished();
                 }
             });
+        }
+
+        /// <summary>
+        /// Queues a turn, on a background thread, for background jobs' results that finished
+        /// while the chat was idle; the caller has marked the AI as running. Returns immediately.
+        /// </summary>
+        internal void RunBackgroundResults(LLMClient llmClient, string modeId, NyoCoder_VSIXPackage package)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                ToolApprovalService.Bind(_interactionManager.RequestToolApproval);
+                IDisposable stopScope = StopSignal.RunScope();
+                try
+                {
+                    if (llmClient.ProcessBackgroundResults(
+                            _appendText, _stopRequested, _resetCharacterCount, modeId, _steerer.TryDequeue, _startBlock))
+                    {
+                        ApplyMarkdownIfEnabled();
+                        _appendText(Environment.NewLine);
+                        StopBackgroundJobsIfStopped(llmClient);
+                        NotifyTurnEnding(llmClient, null, false);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _startBlock();
+                    _appendLine("Error: " + ex.Message);
+                    StopBackgroundJobsIfStopped(llmClient);
+                    NotifyTurnEnding(llmClient, null, false);
+                }
+                finally
+                {
+                    _showInputBar();
+                    _scrollToBottom();
+                    stopScope.Dispose();
+                    ToolApprovalService.Clear();
+                    Interlocked.Exchange(ref package._isAiRunning, 0);
+                    Action finished = RunFinished;
+                    if (finished != null)
+                        finished();
+                }
+            });
+        }
+
+        /// <summary>Stop also kills the background jobs still running, and notes it on their results.</summary>
+        private void StopBackgroundJobsIfStopped(LLMClient llmClient)
+        {
+            if (_stopRequested())
+                llmClient.MarkStoppedJobs(BackgroundJobs.Stop());
         }
 
         /// <summary>
@@ -386,7 +438,8 @@ namespace NyoCoder
                         modeId: ModeIds.Agent,
                         dequeueSteerMessage: _steerer.TryDequeue,
                         startBlock: _startBlock,
-                        context: handoffContext
+                        context: handoffContext,
+                        offerBackground: true
                     );
 
                     ApplyMarkdownIfEnabled();
@@ -406,7 +459,8 @@ namespace NyoCoder
                         onSummarized: _resetCharacterCount,
                         modeId: planModeId,
                         dequeueSteerMessage: _steerer.TryDequeue,
-                        startBlock: _startBlock
+                        startBlock: _startBlock,
+                        offerBackground: true
                     );
 
                     ApplyMarkdownIfEnabled();

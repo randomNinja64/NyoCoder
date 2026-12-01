@@ -44,6 +44,7 @@ namespace NyoCoder
                 _allowListRadio.Checked = mode.ToolPolicy == ModeToolPolicy.AllowList;
                 ApplyToolChecks(mode.Tools);
                 UpdateToolListEnabled();
+                _maxBackgroundJobsBox.Value = Math.Min(Math.Max(mode.MaxBackgroundJobs, 0), (int)_maxBackgroundJobsBox.Maximum);
 
                 _deleteButton.Enabled = !isBuiltIn;
                 _resetButton.Enabled = isBuiltIn;
@@ -66,6 +67,7 @@ namespace NyoCoder
                 _allToolsRadio.Checked = true;
                 ApplyToolChecks(null);
                 UpdateToolListEnabled();
+                _maxBackgroundJobsBox.Value = 0;
                 _deleteButton.Enabled = false;
                 _resetButton.Enabled = false;
             }
@@ -99,6 +101,7 @@ namespace NyoCoder
                     existing.SystemPrompt = edited.SystemPrompt;
                     existing.ToolPolicy = edited.ToolPolicy;
                     existing.Tools = edited.Tools;
+                    existing.MaxBackgroundJobs = edited.MaxBackgroundJobs;
                 }
             }
         }
@@ -123,7 +126,8 @@ namespace NyoCoder
                     : _promptBox.Text.Replace("\r\n", "\n").Replace('\r', '\n'),
                 ToolPolicy = _allowListRadio.Checked ? ModeToolPolicy.AllowList : ModeToolPolicy.All,
                 Tools = tools.ToArray(),
-                IsBuiltIn = ModeRegistry.IsBuiltInId(_selectedModeId)
+                IsBuiltIn = ModeRegistry.IsBuiltInId(_selectedModeId),
+                MaxBackgroundJobs = (int)_maxBackgroundJobsBox.Value
             };
         }
 
@@ -135,6 +139,9 @@ namespace NyoCoder
                 return false;
 
             if (edited.ToolPolicy != ModeDefaults.GetDefaultToolPolicy(id))
+                return false;
+
+            if (edited.MaxBackgroundJobs != ModeDefaults.GetDefaultMaxBackgroundJobs(id))
                 return false;
 
             if (edited.ToolPolicy == ModeToolPolicy.AllowList)
@@ -166,11 +173,9 @@ namespace NyoCoder
             bool allowList = _allowListRadio.Checked;
             _toolList.Enabled = allowList;
             _toolList.Visible = allowList;
+            // The prompt row takes whatever the list doesn't.
             if (_editorLayout != null)
-            {
-                _editorLayout.RowStyles[3] = new RowStyle(SizeType.Absolute, allowList ? AllowListPromptHeight : PromptHeight);
                 _editorLayout.RowStyles[5] = new RowStyle(SizeType.Absolute, allowList ? ToolListHeight : 0);
-            }
         }
 
         private void ToolPolicy_Changed(object sender, EventArgs e)

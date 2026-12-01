@@ -90,6 +90,7 @@ namespace NyoCoder
             // on Unloaded (without a matching re-subscribe on the next Loaded) silently stops
             // the status bar from ever updating again.
             IndexingStatusReporter.StatusChanged += OnIndexingStatusChanged;
+            BackgroundJobs.ResultsReady += () => EditorService.BeginInvokeOnUIThread(StartBackgroundTurnIfReady, Dispatcher);
             this.Loaded += NyoCoderControl_Loaded;
             RefreshIndexingStatus();
         }

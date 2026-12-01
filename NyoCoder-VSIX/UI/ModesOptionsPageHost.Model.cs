@@ -110,7 +110,8 @@ namespace NyoCoder
                     Tools = overrideDef.ToolPolicy == ModeToolPolicy.AllowList
                         ? CloneTools(overrideDef.Tools, defaults.Tools)
                         : new string[0],
-                    IsBuiltIn = true
+                    IsBuiltIn = true,
+                    MaxBackgroundJobs = overrideDef.MaxBackgroundJobs
                 };
             }
 
@@ -147,7 +148,8 @@ namespace NyoCoder
                 SystemPrompt = string.Empty,
                 ToolPolicy = ModeToolPolicy.All,
                 Tools = new string[0],
-                IsBuiltIn = false
+                IsBuiltIn = false,
+                MaxBackgroundJobs = 0
             };
             _customModes.Add(mode);
             RefreshModeList();

@@ -67,6 +67,7 @@ namespace NyoCoder
         private RadioButton _allToolsRadio;
         private RadioButton _allowListRadio;
         private CheckedListBox _toolList;
+        private NumericUpDown _maxBackgroundJobsBox;
         private TableLayoutPanel _editorLayout;
         private Button _addButton;
         private Button _deleteButton;
@@ -97,9 +98,8 @@ namespace NyoCoder
         }
 
         // 96-DPI pixels scaled to the display; fixed sizes would clip at high DPI.
-        private static readonly int MainPanelHeight = DpiScale.Px(210);
-        private static readonly int PromptHeight = DpiScale.Px(88);
-        private static readonly int AllowListPromptHeight = DpiScale.Px(64);
+        // The system prompt fills what the other rows leave, in either tool policy.
+        private static readonly int MainPanelHeight = DpiScale.Px(224);
         private static readonly int ToolListHeight = DpiScale.Px(60);
 
         private void BuildContent()
@@ -125,13 +125,14 @@ namespace NyoCoder
             _editorLayout = new TableLayoutPanel();
             _editorLayout.ColumnCount = 1;
             _editorLayout.Dock = DockStyle.Fill;
-            _editorLayout.RowCount = 6;
+            _editorLayout.RowCount = 7;
             _editorLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _editorLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _editorLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            _editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, PromptHeight));
+            _editorLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             _editorLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             _editorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+            _editorLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             Label displayLabel = new Label { AutoSize = true, Text = "Display name:", Margin = new Padding(0) };
             _editorLayout.Controls.Add(displayLabel, 0, 0);
@@ -182,8 +183,19 @@ namespace NyoCoder
             _toolList.Visible = false;
             _editorLayout.Controls.Add(_toolList, 0, 5);
 
+            FlowLayoutPanel jobsPanel = new FlowLayoutPanel();
+            jobsPanel.AutoSize = true;
+            jobsPanel.FlowDirection = FlowDirection.LeftToRight;
+            jobsPanel.WrapContents = false;
+            jobsPanel.Margin = new Padding(0, 4, 0, 0);
+            Label jobsLabel = new Label { AutoSize = true, Text = "Max concurrent background jobs:", Margin = new Padding(0, 4, 8, 0) };
+            _maxBackgroundJobsBox = new NumericUpDown { Minimum = 0, Maximum = 99, Width = DpiScale.Px(50), Margin = new Padding(0) };
+            jobsPanel.Controls.Add(jobsLabel);
+            jobsPanel.Controls.Add(_maxBackgroundJobsBox);
+            _editorLayout.Controls.Add(jobsPanel, 0, 6);
+
             mainPanel.Controls.Add(_editorLayout, 1, 0);
-            AddRow(mainPanel, new Padding(0, 0, 0, 12), false);
+            AddRow(mainPanel, new Padding(0, 0, 0, 8), false);
 
             FlowLayoutPanel buttons = new FlowLayoutPanel();
             buttons.AutoSize = true;

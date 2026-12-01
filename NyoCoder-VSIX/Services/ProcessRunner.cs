@@ -27,6 +27,12 @@ namespace NyoCoder
     internal static class ProcessRunner
     {
         /// <summary>
+        /// Set on a background job's thread (see BackgroundJobs): told of each process the job
+        /// starts, so the job can kill it. Stop doesn't reach a job's processes otherwise.
+        /// </summary>
+        [ThreadStatic] internal static Action<Process> Started;
+
+        /// <summary>
         /// Runs a process and returns captured output. Throws <see cref="InvalidOperationException"/>
         /// on spawn/timeout failure; sets <paramref name="exitCode"/> to -1 in that case.
         /// </summary>
@@ -78,6 +84,10 @@ namespace NyoCoder
             using (Process process = Process.Start(psi))
             using (StopSignal.OnStop(() => { stopped = true; try { process.Kill(); } catch { } }))
             {
+                Action<Process> started = Started;
+                if (started != null)
+                    started(process);
+
                 if (options.StdinData != null)
                 {
                     // Tools read stdin as UTF-8; Process.StandardInput would use the ANSI code page

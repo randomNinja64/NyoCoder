@@ -124,7 +124,7 @@ public partial class LLMClient
         if (includeTools)
         {
             // Add tools filtered by mode (Plan mode = read-only tools only)
-            JArray toolsArray = ToolDefinitions.BuildToolsArray(modeId);
+            JArray toolsArray = ToolDefinitions.BuildToolsArray(modeId, _offerBackground);
             payload["tools"] = toolsArray;
         }
 

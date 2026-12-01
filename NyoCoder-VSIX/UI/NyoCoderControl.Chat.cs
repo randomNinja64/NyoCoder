@@ -129,6 +129,7 @@ namespace NyoCoder
                 _currentTurn = null;
                 _tokenTracker.Reset();
                 ResetSession();
+                BackgroundJobs.Reset();
 
                 // Reset step planner display
                 if (StepPlanner.Instance != null)

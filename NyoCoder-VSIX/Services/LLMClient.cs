@@ -73,8 +73,7 @@ public partial class LLMClient
     /// <summary>Between a user message's hidden context and the text the user typed.</summary>
     internal const string ContextSeparator = "\n\n---\n\n";
 
-    // Struct for chat messages
-    public struct ChatMessage
+    public sealed class ChatMessage
     {
         public string Role;
         public string Content;
@@ -87,15 +86,21 @@ public partial class LLMClient
         public List<ToolHandler.ToolCall> ToolCalls;
         public string ToolCallId;
 
+        public ChatMessage()
+        {
+        }
+
         public ChatMessage(string role, string content)
         {
             Role = role;
             Content = content;
-            Context = null;
-            ToolCallId = null;
-            Image = null;
-            ImageMime = null;
             ToolCalls = new List<ToolHandler.ToolCall>();
+        }
+
+        /// <summary>A copy to change without changing this one (ToolCalls is shared, as before).</summary>
+        public ChatMessage Clone()
+        {
+            return (ChatMessage)MemberwiseClone();
         }
     }
 
@@ -594,7 +599,6 @@ public partial class LLMClient
                 if (IsRole(message, "tool") && (message.Content ?? string.Empty).EndsWith(started, StringComparison.Ordinal))
                 {
                     message.Content += BackgroundJobs.StoppedNote;
-                    this.Conversation[i] = message;
                     break;
                 }
             }
@@ -855,7 +859,6 @@ public partial class LLMClient
             ChatMessage first = recent[0];
             string block = SummaryHeader + summary + SummaryEnd;
             first.Context = string.IsNullOrEmpty(first.Context) ? block : block + "\n\n" + first.Context;
-            recent[0] = first;
         }
         else
         {
@@ -942,7 +945,7 @@ public partial class LLMClient
     /// <summary>
     /// Replaces a tool result's output (and any image) with a short note, keeping the
     /// "Exit Code:" header. False when it is not a tool result or would not get
-    /// smaller. ChatMessage is a struct, so the change is stored back.
+    /// smaller.
     /// </summary>
     private static bool TryClearToolOutput(List<ChatMessage> conversation, int index, out int savedChars)
     {
@@ -964,7 +967,6 @@ public partial class LLMClient
         message.Content = replacement;
         message.Image = null;
         message.ImageMime = null;
-        conversation[index] = message;
         savedChars = before - GetMessageCharacterCount(message);
         return true;
     }

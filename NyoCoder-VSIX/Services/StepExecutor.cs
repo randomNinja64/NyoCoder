@@ -67,7 +67,8 @@ namespace NyoCoder
             _planner.StepTurnEnded = false;
 
             // Snapshot pre-plan conversation (user message + assistant plan call + tool result)
-            List<LLMClient.ChatMessage> prePlanConversation = new List<LLMClient.ChatMessage>(_mainClient.Conversation);
+            // Copies: a step's compaction edits messages in place, and must not reach the main chat or the next step.
+            List<LLMClient.ChatMessage> prePlanConversation = _mainClient.Conversation.ConvertAll(m => m.Clone());
             int prePlanCharCount = _mainClient.GetConversationCharacterCount(prePlanConversation);
 
             var handler = ExecutionStarted;
@@ -112,7 +113,7 @@ namespace NyoCoder
                         }
 
                         // Seed with pre-plan conversation
-                        stepClient.Conversation = new List<LLMClient.ChatMessage>(prePlanConversation);
+                        stepClient.Conversation = prePlanConversation.ConvertAll(m => m.Clone());
 
                         // Reset step token tracking to pre-plan context size BEFORE printing step header
                         stepCharacterCount = prePlanCharCount;

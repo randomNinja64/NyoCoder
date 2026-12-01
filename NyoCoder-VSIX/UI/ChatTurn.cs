@@ -143,6 +143,9 @@ namespace NyoCoder
         /// </summary>
         public int MarkdownProcessedBlockCount;
 
+        /// <summary>The height this turn last drew at (see ChatTurnView), NaN until it has drawn.</summary>
+        public double MeasuredHeight = double.NaN;
+
         // False until visible text is appended; used to drop leading padding newlines.
         private bool _hasContent;
 

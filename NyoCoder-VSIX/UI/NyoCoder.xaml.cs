@@ -68,9 +68,9 @@ namespace NyoCoder
             // more often than the control is actually destroyed — e.g. tab switches, docking
             // changes, and reattaching after a debug session. A freshly generated ScrollViewer
             // always starts at VerticalOffset 0, so re-sync to the bottom of the existing chat
-            // history whenever the control (re)loads.
+            // history whenever the control (re)loads, unseen until it is there.
             _chatScrollViewer = null;
-            ScrollToBottom();
+            ShowChatWhenRendered();
         }
 
         private void OnIndexingStatusChanged()

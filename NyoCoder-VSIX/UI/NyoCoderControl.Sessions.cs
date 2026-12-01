@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
@@ -18,6 +19,9 @@ namespace NyoCoder
         // The chat shown: its turns fill the list, its counts the status bar. Never null
         // once the control is built.
         private ChatSession _session;
+
+        // The chat list is invisible until the shown chat is rendered (ShowChatWhenRendered).
+        private bool _chatHidden;
 
         // Set while ShowSession fills the input from the chat, so the controls' handlers
         // don't treat it as the user's doing (the attach button would open its dialog).
@@ -151,13 +155,42 @@ namespace NyoCoder
 
             if (HistoryPanel.Visibility == Visibility.Visible)
                 SelectCurrentChat();
-            ScrollToBottom();
+            ShowChatWhenRendered();
 
             // An edit waiting for approval in this chat goes in the editor now.
             session.InteractionManager.Attach();
             if (previous != null)
                 OnSessionStateChanged(previous);
             OnSessionStateChanged(session);
+        }
+
+        /// <summary>
+        /// Render, then show: the chat list stays invisible until the shown chat has been laid
+        /// out at its end, so it isn't seen scrolling there. UI thread.
+        /// </summary>
+        private void ShowChatWhenRendered()
+        {
+            _chatHidden = true;
+            ChatList.Opacity = 0;
+            EditorService.BeginInvokeOnUIThread(() =>
+            {
+                if (!_chatHidden)
+                    return;
+                ScrollViewer scroll = FindScrollViewer(ChatList);
+                if (scroll != null)
+                {
+                    // Turns drawing at the end can differ from their placeholders (ChatTurnView).
+                    int passes = 0;
+                    do
+                    {
+                        scroll.ScrollToEnd();
+                        ChatList.UpdateLayout();
+                    }
+                    while (++passes < 3 && scroll.VerticalOffset < scroll.ScrollableHeight - 1);
+                }
+                _chatHidden = false;
+                ChatList.Opacity = 1;
+            }, Dispatcher, DispatcherPriority.ContextIdle);
         }
 
         /// <summary>

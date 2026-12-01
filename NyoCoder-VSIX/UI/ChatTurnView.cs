@@ -34,15 +34,28 @@ namespace NyoCoder
         {
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
-            SizeChanged += delegate { UpdateVisibility(); };
+            SizeChanged += delegate
+            {
+                if (_editor != null && Turn != null) Turn.MeasuredHeight = ActualHeight;
+                UpdateVisibility();
+            };
         }
 
+        // A completed turn that has drawn starts as a placeholder of that height, so showing a
+        // chat again draws only the turns near view instead of every one.
         private static void OnTurnChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
         {
             ChatTurnView view = (ChatTurnView)sender;
+            ChatTurn turn = args.NewValue as ChatTurn;
             view.Detach(args.OldValue as ChatTurn);
-            view.Height = double.NaN;
-            if (view.IsLoaded) view.ShowDocument();
+            view.Height = turn != null && turn.IsCompleted ? turn.MeasuredHeight : double.NaN;
+            if (view.IsLoaded) view.ShowNearby();
+        }
+
+        private void ShowNearby()
+        {
+            if (double.IsNaN(Height)) ShowDocument();
+            else UpdateVisibility();
         }
 
         private void OnLoaded(object sender, RoutedEventArgs args)
@@ -53,8 +66,7 @@ namespace NyoCoder
                 parent = VisualTreeHelper.GetParent(parent);
             _scrollViewer = parent as ScrollViewer;
             if (_scrollViewer != null) _scrollViewer.ScrollChanged += OnScrollChanged;
-            if (double.IsNaN(Height)) ShowDocument();
-            else UpdateVisibility();
+            ShowNearby();
             if (Turn != null) Turn.SetViewActive(true);
         }
 

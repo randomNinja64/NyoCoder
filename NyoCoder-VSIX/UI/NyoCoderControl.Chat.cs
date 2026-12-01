@@ -2,7 +2,6 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace NyoCoder
 {
@@ -110,14 +109,5 @@ namespace NyoCoder
             }
             return null;
         }
-
-        /// <summary>
-        /// Scrolls the output list to the bottom.
-        /// </summary>
-        public void ScrollToBottom()
-        {
-            EditorService.BeginInvokeOnUIThread(ScrollChatToEnd, Dispatcher, DispatcherPriority.Background);
-        }
-
     }
 }

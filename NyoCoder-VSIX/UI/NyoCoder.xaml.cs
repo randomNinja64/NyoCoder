@@ -28,6 +28,9 @@ namespace NyoCoder
         // Owns background conversation loop, plan execution, and plan review
         private MessageDispatcher _dispatcher;
 
+        // The chat's Stop, background jobs, plan and approval prompt, as tools reach them
+        private readonly ChatContext _chat = new ChatContext();
+
         private readonly ObservableCollection<ChatTurn> _chatTurns = new ObservableCollection<ChatTurn>();
         private ChatTurn _currentTurn;
         private ScrollViewer _chatScrollViewer;
@@ -74,7 +77,8 @@ namespace NyoCoder
                 ScrollToBottom,
                 _tokenTracker,
                 _interactionManager,
-                Dispatcher);
+                Dispatcher,
+                _chat);
 
             ModeSelector.DisplayMemberPath = "DisplayName";
             ModeSelector.SelectedValuePath = "Id";
@@ -90,7 +94,7 @@ namespace NyoCoder
             // on Unloaded (without a matching re-subscribe on the next Loaded) silently stops
             // the status bar from ever updating again.
             IndexingStatusReporter.StatusChanged += OnIndexingStatusChanged;
-            BackgroundJobs.ResultsReady += () => EditorService.BeginInvokeOnUIThread(StartBackgroundTurnIfReady, Dispatcher);
+            _chat.Jobs.ResultsReady += () => EditorService.BeginInvokeOnUIThread(StartBackgroundTurnIfReady, Dispatcher);
             this.Loaded += NyoCoderControl_Loaded;
             RefreshIndexingStatus();
         }
@@ -156,11 +160,11 @@ namespace NyoCoder
         /// </summary>
         public bool StopRequested
         {
-            get { return StopSignal.Requested; }
+            get { return _chat.Stop.Requested; }
             set
             {
-                if (value) StopSignal.Request();
-                else StopSignal.Reset();
+                if (value) _chat.Stop.Request();
+                else _chat.Stop.Reset();
             }
         }
 

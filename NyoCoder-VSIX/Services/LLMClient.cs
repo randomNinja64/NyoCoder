@@ -159,6 +159,29 @@ public partial class LLMClient
     private bool _offerBackground;
 
     /// <summary>
+    /// The background jobs of the chat whose conversation thread this is, when this turn
+    /// offers run_in_background; otherwise null.
+    /// </summary>
+    private BackgroundJobs OfferedJobs
+    {
+        get
+        {
+            ChatContext chat = ChatContext.Current;
+            return _offerBackground && chat != null ? chat.Jobs : null;
+        }
+    }
+
+    /// <summary>The plan of the chat whose conversation thread this is, or null.</summary>
+    private static StepPlanner CurrentPlanner
+    {
+        get
+        {
+            ChatContext chat = ChatContext.Current;
+            return chat != null ? chat.Planner : null;
+        }
+    }
+
+    /// <summary>
     /// A turn the chat starts itself, with nothing typed: it gives the model the results of
     /// background jobs that finished while the chat was idle, and runs until the reply is
     /// done. False when none were waiting.
@@ -410,7 +433,8 @@ public partial class LLMClient
                 TrySummarizeConversation(outputCallback, onSummarized, startBlock, modeId, stopRequested);
 
                 // Check if a plan was just created — break so the caller can orchestrate step execution
-                if (StepPlanner.Instance != null && StepPlanner.Instance.PlanRequiresExecution)
+                StepPlanner planner = CurrentPlanner;
+                if (planner != null && planner.PlanRequiresExecution)
                 {
                     if (outputCallback != null)
                     {
@@ -422,7 +446,7 @@ public partial class LLMClient
 
                 // Mid-turn manage_plan advanced/completed the current step — break so
                 // StepExecutor can keep the last message and move to the next step.
-                if (StepPlanner.Instance != null && StepPlanner.Instance.StepTurnEnded)
+                if (planner != null && planner.StepTurnEnded)
                     break;
 
                 // Pad now so the next stream's first output (text or otherwise) starts on a
@@ -534,13 +558,14 @@ public partial class LLMClient
     private bool RunTool(ToolHandler.ToolCall call, string modeId, out string toolContent, out int exitCode,
         out string toolImage, out string toolImageMime)
     {
-        if (!_offerBackground || !BackgroundJobs.Requested(call, modeId))
+        BackgroundJobs jobs = OfferedJobs;
+        if (jobs == null || !BackgroundJobs.Requested(call, modeId))
             return ToolHandler.ExecuteToolCall(call, modeId, out toolContent, out exitCode, out toolImage, out toolImageMime);
 
         toolImage = null;
         toolImageMime = null;
         int limit = ModeRegistry.GetMaxBackgroundJobs(modeId);
-        int number = BackgroundJobs.Start(call, modeId, limit);
+        int number = jobs.Start(call, modeId, limit);
         if (number == 0)
         {
             exitCode = -1;
@@ -589,7 +614,8 @@ public partial class LLMClient
         ChatMessage message = new ChatMessage("user", null);
         StringBuilder joined = new StringBuilder();
 
-        List<BackgroundJobs.Result> results = _offerBackground ? BackgroundJobs.TakeFinished() : new List<BackgroundJobs.Result>();
+        BackgroundJobs jobs = OfferedJobs;
+        List<BackgroundJobs.Result> results = jobs != null ? jobs.TakeFinished() : new List<BackgroundJobs.Result>();
         bool hideToolOutput = ConfigHandler.GetToolOutputDisplayMode() == ChatBlockDisplayMode.Hidden;
         foreach (BackgroundJobs.Result result in results)
         {

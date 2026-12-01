@@ -3,33 +3,32 @@ using System;
 namespace NyoCoder
 {
     /// <summary>
-    /// Single entry point for tool approval UI during an active AI session.
-    /// Bound when a conversation starts and cleared when it ends.
+    /// Single entry point for tool approval UI during an active AI session. Asks in the chat
+    /// whose conversation thread this is (see <see cref="ChatContext"/>); elsewhere there is
+    /// no prompt to show.
     /// </summary>
     internal static class ToolApprovalService
     {
-        private static Func<string, string, ApprovalResult> _handler;
+        private static Func<string, string, ApprovalResult> Handler
+        {
+            get
+            {
+                ChatContext chat = ChatContext.Current;
+                return chat != null ? chat.ApprovalHandler : null;
+            }
+        }
 
         public static bool IsAvailable
         {
-            get { return _handler != null; }
-        }
-
-        public static void Bind(Func<string, string, ApprovalResult> handler)
-        {
-            _handler = handler;
-        }
-
-        public static void Clear()
-        {
-            _handler = null;
+            get { return Handler != null; }
         }
 
         public static ApprovalResult Request(string toolName, string arguments)
         {
-            if (_handler == null)
+            Func<string, string, ApprovalResult> handler = Handler;
+            if (handler == null)
                 return ApprovalResult.Rejected;
-            return _handler(toolName, JevGate.PrefixConfidence(arguments));
+            return handler(toolName, JevGate.PrefixConfidence(arguments));
         }
     }
 }

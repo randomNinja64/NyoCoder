@@ -28,7 +28,7 @@ namespace NyoCoder
         private readonly InteractionManager _interactionManager;
         private readonly ConversationSteerer _steerer = new ConversationSteerer();
         private readonly Dispatcher _dispatcher;
-        private bool _stepsChangedSubscribed;
+        private readonly ChatContext _chat;
 
         /// <summary>
         /// Called on the conversation thread when a turn ends (finished, stopped or failed),
@@ -55,7 +55,8 @@ namespace NyoCoder
             Action scrollToBottom,
             TokenTracker tokenTracker,
             InteractionManager interactionManager,
-            Dispatcher dispatcher)
+            Dispatcher dispatcher,
+            ChatContext chat)
         {
             _appendText = appendText;
             _startBlock = startBlock;
@@ -72,6 +73,9 @@ namespace NyoCoder
             _tokenTracker = tokenTracker;
             _interactionManager = interactionManager;
             _dispatcher = dispatcher;
+            _chat = chat;
+            _chat.ApprovalHandler = _interactionManager.RequestToolApproval;
+            _chat.Planner.StepsChanged += _onStepsChanged;
         }
 
         /// <summary>
@@ -173,8 +177,7 @@ namespace NyoCoder
         {
             ThreadPool.QueueUserWorkItem(delegate
             {
-                ToolApprovalService.Bind(_interactionManager.RequestToolApproval);
-                IDisposable stopScope = StopSignal.RunScope();
+                IDisposable chatScope = _chat.Enter();
                 try
                 {
                     string userMessage = builtMessage != null ? builtMessage.Prompt : string.Empty;
@@ -207,18 +210,18 @@ namespace NyoCoder
 
                     ApplyMarkdownIfEnabled();
 
-                    StepPlanner planner = StepPlanner.Instance;
+                    StepPlanner planner = _chat.Planner;
 
                     if (string.Equals(modeId, ModeIds.Plan, StringComparison.OrdinalIgnoreCase))
                     {
                         HandlePlanReview(llmClient, modeId);
                     }
-                    else if (planner != null && !planner.PlanRequiresExecution && !isNewSession)
+                    else if (!planner.PlanRequiresExecution && !isNewSession)
                     {
                         _hideStepDisplay();
                     }
 
-                    bool planExecuted = planner != null && planner.PlanRequiresExecution;
+                    bool planExecuted = planner.PlanRequiresExecution;
                     if (planExecuted)
                         ExecutePlan(planner, llmClient);
 
@@ -263,8 +266,7 @@ namespace NyoCoder
                 }
                 finally
                 {
-                    stopScope.Dispose();
-                    ToolApprovalService.Clear();
+                    chatScope.Dispose();
                     Interlocked.Exchange(ref package._isAiRunning, 0);
                     Action finished = RunFinished;
                     if (finished != null)
@@ -281,8 +283,7 @@ namespace NyoCoder
         {
             ThreadPool.QueueUserWorkItem(delegate
             {
-                ToolApprovalService.Bind(_interactionManager.RequestToolApproval);
-                IDisposable stopScope = StopSignal.RunScope();
+                IDisposable chatScope = _chat.Enter();
                 try
                 {
                     if (llmClient.ProcessBackgroundResults(
@@ -305,8 +306,7 @@ namespace NyoCoder
                 {
                     _showInputBar();
                     _scrollToBottom();
-                    stopScope.Dispose();
-                    ToolApprovalService.Clear();
+                    chatScope.Dispose();
                     Interlocked.Exchange(ref package._isAiRunning, 0);
                     Action finished = RunFinished;
                     if (finished != null)
@@ -319,7 +319,7 @@ namespace NyoCoder
         private void StopBackgroundJobsIfStopped(LLMClient llmClient)
         {
             if (_stopRequested())
-                llmClient.MarkStoppedJobs(BackgroundJobs.Stop());
+                llmClient.MarkStoppedJobs(_chat.Jobs.Stop());
         }
 
         /// <summary>
@@ -327,12 +327,7 @@ namespace NyoCoder
         /// </summary>
         internal void BeginSession()
         {
-            StepPlanner.Initialize();
-            if (!_stepsChangedSubscribed)
-            {
-                StepPlanner.Instance.StepsChanged += _onStepsChanged;
-                _stepsChangedSubscribed = true;
-            }
+            _chat.Planner.Reset();
         }
 
         /// <summary>
@@ -416,8 +411,7 @@ namespace NyoCoder
                     // Drop planning transcript; agent starts with a fresh context seeded by the plan.
                     llmClient.Conversation.Clear();
                     _resetCharacterCount(0);
-                    if (StepPlanner.Instance != null)
-                        StepPlanner.Instance.Reset();
+                    _chat.Planner.Reset();
 
                     string handoffBody = BuildPlanHandoffMessage(planText);
                     BuiltUserMessage built = BuildUserMessage(handoffBody, isNewSession: true);

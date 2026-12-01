@@ -33,25 +33,12 @@ namespace NyoCoder
         }
     }
 
+    /// <summary>
+    /// A chat's plan, shared between its tools (manage_plan) and its UI. Each chat has its
+    /// own (see <see cref="ChatContext"/>).
+    /// </summary>
     public class StepPlanner
     {
-        /// <summary>
-        /// Singleton instance shared between ToolHandler and UI.
-        /// </summary>
-        public static StepPlanner Instance { get; private set; }
-
-        /// <summary>
-        /// Initializes (or resets) the singleton instance.
-        /// </summary>
-        public static StepPlanner Initialize()
-        {
-            if (Instance == null)
-                Instance = new StepPlanner();
-            else
-                Instance.Reset();
-            return Instance;
-        }
-
         private readonly List<PlanStep> _steps = new List<PlanStep>();
 
         private const int MaxSteps = 50;

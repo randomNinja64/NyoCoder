@@ -10,7 +10,8 @@ namespace NyoCoder
         internal static string Execute(string action, JArray stepsArray, out int exitCode)
         {
             exitCode = 0;
-            StepPlanner planner = StepPlanner.Instance;
+            ChatContext chat = ChatContext.Current;
+            StepPlanner planner = chat != null ? chat.Planner : null;
             if (planner == null)
             {
                 exitCode = 1;

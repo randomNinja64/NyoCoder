@@ -499,8 +499,9 @@ namespace NyoCoder
             return tool;
         }
 
-        internal static int _toolDefinitionsLength = -1;
-        private static string _toolDefinitionsLengthModeId;
+        // Lengths by mode. Chats in different modes run at once, each on its own thread.
+        private static readonly Dictionary<string, int> _toolDefinitionsLengths =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// Gets the approximate character length of all tool definitions for a mode.
@@ -508,19 +509,24 @@ namespace NyoCoder
         /// </summary>
         public static int GetToolDefinitionsLength(string modeId = ModeIds.Agent)
         {
-            if (_toolDefinitionsLength >= 0 &&
-                string.Equals(_toolDefinitionsLengthModeId, modeId, StringComparison.OrdinalIgnoreCase))
-                return _toolDefinitionsLength;
+            string key = modeId ?? string.Empty;
+            int length;
+            lock (_toolDefinitionsLengths)
+            {
+                if (_toolDefinitionsLengths.TryGetValue(key, out length))
+                    return length;
+            }
 
-            _toolDefinitionsLengthModeId = modeId;
-            _toolDefinitionsLength = BuildToolsArray(modeId).ToString().Length;
-            return _toolDefinitionsLength;
+            length = BuildToolsArray(modeId).ToString().Length;
+            lock (_toolDefinitionsLengths)
+                _toolDefinitionsLengths[key] = length;
+            return length;
         }
 
         public static void InvalidateToolDefinitionsCache()
         {
-            _toolDefinitionsLength = -1;
-            _toolDefinitionsLengthModeId = null;
+            lock (_toolDefinitionsLengths)
+                _toolDefinitionsLengths.Clear();
         }
     }
 }

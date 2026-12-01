@@ -187,7 +187,7 @@ namespace NyoCoder
         private void StartBackgroundTurnIfReady()
         {
             NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-            if (package == null || !BackgroundJobs.HasFinished || _afterRun != null)
+            if (package == null || !_chat.Jobs.HasFinished || _afterRun != null)
                 return;
             LLMClient llmClient = package.LlmClient;
             if (llmClient == null || llmClient.Conversation == null || llmClient.Conversation.Count == 0)

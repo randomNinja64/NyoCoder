@@ -129,13 +129,10 @@ namespace NyoCoder
                 _currentTurn = null;
                 _tokenTracker.Reset();
                 ResetSession();
-                BackgroundJobs.Reset();
+                _chat.Jobs.Reset();
 
                 // Reset step planner display
-                if (StepPlanner.Instance != null)
-                {
-                    StepPlanner.Instance.Reset();
-                }
+                _chat.Planner.Reset();
                 CollapseStepStatus();
             }, Dispatcher);
         }
@@ -146,8 +143,8 @@ namespace NyoCoder
         /// </summary>
         private void RefreshStepDisplay()
         {
-            StepPlanner planner = StepPlanner.Instance;
-            if (planner == null || !HasUnfinishedStep(planner))
+            StepPlanner planner = _chat.Planner;
+            if (!HasUnfinishedStep(planner))
             {
                 CollapseStepStatus();
                 return;

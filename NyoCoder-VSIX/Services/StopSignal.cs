@@ -4,27 +4,27 @@ using System.Collections.Generic;
 namespace NyoCoder
 {
     /// <summary>
-    /// The Stop flag for the running conversation, plus abort actions for whatever the run
-    /// is blocked on (an HTTP request, a curl or tool process). Polling the flag alone can't
-    /// end a call that is waiting, so Stop also runs these actions to end it at once.
-    /// Only code on the conversation thread (inside <see cref="RunScope"/>) registers, so
-    /// background work such as indexing is never aborted.
+    /// A chat's Stop flag, plus abort actions for whatever its run is blocked on (an HTTP
+    /// request, a curl or tool process). Polling the flag alone can't end a call that is
+    /// waiting, so Stop also runs these actions to end it at once. Each chat has its own
+    /// (see <see cref="ChatContext"/>). Only code on that chat's conversation thread (inside
+    /// <see cref="RunScope"/>) registers, so background work such as indexing is never aborted.
     /// </summary>
-    internal static class StopSignal
+    internal sealed class StopSignal
     {
-        [ThreadStatic] private static bool _onRunThread;
+        [ThreadStatic] private static StopSignal _onRunThread;
 
-        private static readonly object _lock = new object();
-        private static readonly List<Action> _aborts = new List<Action>();
-        private static volatile bool _requested;
+        private readonly object _lock = new object();
+        private readonly List<Action> _aborts = new List<Action>();
+        private volatile bool _requested;
 
-        public static bool Requested
+        public bool Requested
         {
             get { return _requested; }
         }
 
         /// <summary>Sets the flag and aborts whatever the run is blocked on.</summary>
-        public static void Request()
+        public void Request()
         {
             Action[] aborts;
             lock (_lock)
@@ -40,27 +40,34 @@ namespace NyoCoder
             }
         }
 
-        public static void Reset()
+        public void Reset()
         {
             _requested = false;
         }
 
-        /// <summary>Marks the current thread as the conversation thread until disposed.</summary>
-        public static IDisposable RunScope()
+        /// <summary>Marks the current thread as this chat's conversation thread until disposed.</summary>
+        public IDisposable RunScope()
         {
-            _onRunThread = true;
-            return new Scope(() => _onRunThread = false);
+            StopSignal previous = _onRunThread;
+            _onRunThread = this;
+            return new Scope(() => _onRunThread = previous);
         }
 
         /// <summary>
-        /// Registers <paramref name="abort"/> until disposed. Runs it at once if Stop was
-        /// already requested. Off the conversation thread it does nothing.
+        /// Registers <paramref name="abort"/> with the Stop of the chat whose conversation
+        /// thread this is, until disposed. Runs it at once if Stop was already requested.
+        /// Off a conversation thread it does nothing.
         /// </summary>
         public static IDisposable OnStop(Action abort)
         {
-            if (!_onRunThread)
+            StopSignal signal = _onRunThread;
+            if (signal == null)
                 return new Scope(null);
+            return signal.Register(abort);
+        }
 
+        private IDisposable Register(Action abort)
+        {
             lock (_lock)
             {
                 if (!_requested)

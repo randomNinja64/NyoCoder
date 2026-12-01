@@ -7,13 +7,14 @@ using System.Threading;
 namespace NyoCoder
 {
     /// <summary>
-    /// Tool calls the model ran in the background (run_in_background). Each runs on its own
-    /// thread; its result waits here until the conversation takes it at its next steering
-    /// point, or, with the chat idle, starts a turn (see <see cref="ResultsReady"/>). Jobs are
-    /// numbered per chat, from 1. Stop kills the running ones; a new or loaded chat, or Visual
-    /// Studio closing, kills them and drops what wasn't delivered.
+    /// One chat's tool calls the model ran in the background (run_in_background); each chat
+    /// has its own (see <see cref="ChatContext"/>). Each runs on its own thread; its result
+    /// waits here until the conversation takes it at its next steering point, or, with the
+    /// chat idle, starts a turn (see <see cref="ResultsReady"/>). Jobs are numbered per chat,
+    /// from 1. Stop kills the running ones; a new or loaded chat, or Visual Studio closing,
+    /// kills them and drops what wasn't delivered.
     /// </summary>
-    internal static class BackgroundJobs
+    internal sealed class BackgroundJobs
     {
         /// <summary>Added to backgroundable tools' schemas, and taken out of their arguments before they run.</summary>
         public const string RunInBackgroundArgument = "run_in_background";
@@ -64,18 +65,34 @@ namespace NyoCoder
             }
         }
 
-        private static readonly object Sync = new object();
-        private static readonly List<Job> _running = new List<Job>();
-        private static readonly List<Result> _finished = new List<Result>();
-        private static int _lastNumber;
+        // Every chat's jobs, so Visual Studio closing can kill them all.
+        private static readonly List<BackgroundJobs> AllChats = new List<BackgroundJobs>();
+
+        private readonly object _sync = new object();
+        private readonly List<Job> _running = new List<Job>();
+        private readonly List<Result> _finished = new List<Result>();
+        private int _lastNumber;
 
         /// <summary>Raised on the job's thread when its result is waiting to be delivered.</summary>
-        public static event Action ResultsReady;
+        public event Action ResultsReady;
 
         static BackgroundJobs()
         {
             // Background threads end with Visual Studio; the processes they started wouldn't.
-            AppDomain.CurrentDomain.ProcessExit += delegate { Reset(); };
+            AppDomain.CurrentDomain.ProcessExit += delegate
+            {
+                BackgroundJobs[] chats;
+                lock (AllChats)
+                    chats = AllChats.ToArray();
+                foreach (BackgroundJobs jobs in chats)
+                    jobs.Reset();
+            };
+        }
+
+        public BackgroundJobs()
+        {
+            lock (AllChats)
+                AllChats.Add(this);
         }
 
         /// <summary>The tool result a call gets when it starts as job <paramref name="number"/>.</summary>
@@ -125,10 +142,10 @@ namespace NyoCoder
         /// Starts <paramref name="call"/> as a job and returns its number, or 0 when
         /// <paramref name="limit"/> jobs are already running.
         /// </summary>
-        public static int Start(ToolHandler.ToolCall call, string modeId, int limit)
+        public int Start(ToolHandler.ToolCall call, string modeId, int limit)
         {
             Job job;
-            lock (Sync)
+            lock (_sync)
             {
                 if (_running.Count >= limit)
                     return 0;
@@ -143,7 +160,7 @@ namespace NyoCoder
             return job.Number;
         }
 
-        private static void Run(Job job, ToolHandler.ToolCall call, string modeId)
+        private void Run(Job job, ToolHandler.ToolCall call, string modeId)
         {
             Result result = new Result { Number = job.Number, Tool = call.Name };
             ProcessRunner.Started = job.Attach;
@@ -162,7 +179,7 @@ namespace NyoCoder
                 ProcessRunner.Started = null;
             }
 
-            lock (Sync)
+            lock (_sync)
             {
                 // Gone from the list: it was killed, and its result is not wanted.
                 if (!_running.Remove(job))
@@ -176,9 +193,9 @@ namespace NyoCoder
         }
 
         /// <summary>True when a result is waiting to be delivered.</summary>
-        public static bool HasFinished
+        public bool HasFinished
         {
-            get { lock (Sync) return _finished.Count > 0; }
+            get { lock (_sync) return _finished.Count > 0; }
         }
 
         /// <summary>
@@ -186,9 +203,9 @@ namespace NyoCoder
         /// message, which holds one image, so results with a second image or more wait for
         /// the next delivery.
         /// </summary>
-        public static List<Result> TakeFinished()
+        public List<Result> TakeFinished()
         {
-            lock (Sync)
+            lock (_sync)
             {
                 List<Result> taken = new List<Result>();
                 bool hasImage = false;
@@ -212,11 +229,11 @@ namespace NyoCoder
         /// The turn was stopped: kills the running jobs and drops results not yet delivered,
         /// so nothing starts a turn after Stop. Returns the numbers of both.
         /// </summary>
-        public static List<int> Stop()
+        public List<int> Stop()
         {
             List<Job> stopped;
             List<int> numbers = new List<int>();
-            lock (Sync)
+            lock (_sync)
             {
                 stopped = new List<Job>(_running);
                 _running.Clear();
@@ -234,10 +251,10 @@ namespace NyoCoder
         }
 
         /// <summary>A new or loaded chat, or Visual Studio closing: kills every job, drops undelivered results, and numbers from 1 again.</summary>
-        public static void Reset()
+        public void Reset()
         {
             Stop();
-            lock (Sync)
+            lock (_sync)
                 _lastNumber = 0;
         }
     }

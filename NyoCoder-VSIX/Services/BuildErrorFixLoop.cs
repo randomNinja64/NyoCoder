@@ -10,6 +10,10 @@ namespace NyoCoder
     /// </summary>
     internal static class BuildErrorFixLoop
     {
+        // One error check at a time: Visual Studio runs one build at a time, and the error
+        // list it reads is shared, so a check would see another chat's build.
+        private static readonly object CheckLock = new object();
+
         /// <summary>
         /// Runs the build-error detection and correction loop. Callers must only invoke this when
         /// files were modified during the completed turn (main turn, plan review, and plan execution).
@@ -35,7 +39,7 @@ namespace NyoCoder
                 return;
 
             ContextEngine.CompilerErrorSnapshot snapshot;
-            if (!TryDetectErrors(out snapshot, appendText, startBlock))
+            if (!TryDetectErrors(out snapshot, stopRequested, appendText, startBlock))
                 return;
 
             if (snapshot.Count == 0)
@@ -73,7 +77,7 @@ namespace NyoCoder
                 if (stopRequested != null && stopRequested())
                     return;
 
-                if (!TryDetectErrors(out snapshot, appendText, startBlock))
+                if (!TryDetectErrors(out snapshot, stopRequested, appendText, startBlock))
                     return;
 
                 if (snapshot.Count == 0)
@@ -100,16 +104,46 @@ namespace NyoCoder
             AppendLine(appendText, "[Unable to resolve build errors: max attempts reached]");
         }
 
+        /// <summary>
+        /// Checks for build errors once no other chat is checking. False when there was no
+        /// check: no build available, or Stop while waiting.
+        /// </summary>
         private static bool TryDetectErrors(
             out ContextEngine.CompilerErrorSnapshot snapshot,
+            Func<bool> stopRequested,
             Action<string> appendText,
             Action startBlock)
         {
             snapshot = new ContextEngine.CompilerErrorSnapshot();
-            BuildErrorCheckMode mode = ConfigHandler.GetBuildErrorCheckMode();
 
             startBlock();
             AppendLine(appendText, "Checking for build errors...");
+
+            if (!Monitor.TryEnter(CheckLock))
+            {
+                AppendLine(appendText, "Waiting for another chat's build check...");
+                while (!Monitor.TryEnter(CheckLock, 250))
+                {
+                    if (stopRequested != null && stopRequested())
+                        return false;
+                }
+            }
+            try
+            {
+                return DetectErrors(out snapshot, appendText);
+            }
+            finally
+            {
+                Monitor.Exit(CheckLock);
+            }
+        }
+
+        private static bool DetectErrors(
+            out ContextEngine.CompilerErrorSnapshot snapshot,
+            Action<string> appendText)
+        {
+            snapshot = new ContextEngine.CompilerErrorSnapshot();
+            BuildErrorCheckMode mode = ConfigHandler.GetBuildErrorCheckMode();
 
             if (mode == BuildErrorCheckMode.IntelliSense)
             {

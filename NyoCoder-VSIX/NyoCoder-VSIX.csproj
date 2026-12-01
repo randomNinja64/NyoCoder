@@ -166,6 +166,7 @@
     <Compile Include="Services\ConsecutiveToolFailures.cs" />
     <Compile Include="Services\ContextEngine.cs" />
     <Compile Include="Services\BackgroundJobs.cs" />
+    <Compile Include="Services\ChatContext.cs" />
     <Compile Include="Services\ConversationSteerer.cs" />
     <Compile Include="Services\CurlClient.cs" />
     <Compile Include="Services\EditorService.cs" />

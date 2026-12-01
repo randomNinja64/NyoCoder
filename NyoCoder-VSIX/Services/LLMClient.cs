@@ -315,7 +315,10 @@ public partial class LLMClient
                         return;
                     }
 
-                    bool autoApproval = ConfigHandler.IsAutoToolApproval(call.Name);
+                    // Only tools offered to the model may run: one turned Off, or left out of
+                    // this mode (e.g. Plan), is refused before Jev or the approval prompt.
+                    bool enabled = ModeRegistry.IsToolEnabled(modeId, call.Name);
+                    bool autoApproval = enabled && ConfigHandler.IsAutoToolApproval(call.Name);
                     try
                     {
                         if (autoApproval)
@@ -335,7 +338,16 @@ public partial class LLMClient
 
                         // Pre-execution approval (file-edit tools approve after diff preview instead).
                         // Automatic tools ask Jev first; confirm falls through to this prompt.
-                        if (ConfigHandler.RequiresApprovalBeforeExecute(call.Name))
+                        if (!enabled)
+                        {
+                            // Never ran: neither counts nor resets consecutive failures.
+                            exitCode = -1;
+                            toolContent = ToolHandler.FormatCommandResult(
+                                call.Name,
+                                "error: tool '" + call.Name + "' is not enabled in this mode.",
+                                exitCode);
+                        }
+                        else if (ConfigHandler.RequiresApprovalBeforeExecute(call.Name))
                         {
                             string formattedArguments = call.Arguments
                                 .Replace("\\n", "\n")

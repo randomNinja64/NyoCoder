@@ -28,18 +28,20 @@ namespace NyoCoder
     }
 
     /// <summary>
-    /// Manages blocking user-interaction prompts (tool approval and user questions).
-    /// Only one interaction can be pending at a time. Methods block the calling
-    /// (background) thread until the user responds on the UI thread.
+    /// Manages one chat's blocking user-interaction prompts (tool approval, user questions,
+    /// plan review). Only one interaction can be pending at a time. Methods block the calling
+    /// (background) thread until the user responds on the UI thread. The prompt's buttons go
+    /// in this chat's own <see cref="PromptPanel"/>, which the window shows while the chat is
+    /// shown: a prompt in a chat in the background waits there, as left, until it is.
     /// </summary>
     internal class InteractionManager
     {
-        private readonly Panel _buttonPanel;
+        private readonly StackPanel _buttonPanel = new StackPanel();
         private readonly Action<string> _appendText;
         private readonly Action _scrollToBottom;
-        private readonly Action _hideInputBar;
-        private readonly Action _showInputBar;
+        private readonly Action _promptChanged;
         private readonly Action _startBlock;
+        private bool _hasPrompt;
 
         // Shared synchronization — only one interaction pending at a time.
         private ManualResetEvent _pendingWaitHandle;
@@ -59,20 +61,36 @@ namespace NyoCoder
         /// </summary>
         public event Action StopRequested;
 
+        /// <param name="promptChanged">A prompt appeared or went (<see cref="HasPrompt"/>). UI thread.</param>
         public InteractionManager(
-            Panel buttonPanel,
             Action<string> appendText,
             Action scrollToBottom = null,
-            Action hideInputBar = null,
-            Action showInputBar = null,
+            Action promptChanged = null,
             Action startBlock = null)
         {
-            _buttonPanel = buttonPanel;
             _appendText = appendText;
             _scrollToBottom = scrollToBottom;
-            _hideInputBar = hideInputBar;
-            _showInputBar = showInputBar;
+            _promptChanged = promptChanged ?? delegate { };
             _startBlock = startBlock ?? delegate { };
+        }
+
+        /// <summary>The prompt's buttons; empty when there is no prompt.</summary>
+        public Panel PromptPanel
+        {
+            get { return _buttonPanel; }
+        }
+
+        /// <summary>True while a prompt waits for the user. UI thread.</summary>
+        public bool HasPrompt
+        {
+            get { return _hasPrompt; }
+        }
+
+        private void PromptShown()
+        {
+            _hasPrompt = true;
+            _promptChanged();
+            if (_scrollToBottom != null) _scrollToBottom();
         }
 
         // ── Tool approval ──────────────────────────────────────────────
@@ -109,9 +127,7 @@ namespace NyoCoder
             _buttonPanel.Children.Add(CreateStandardButton("Reject", OnApprovalNo));
             _buttonPanel.Children.Add(CreateStandardButton("Stop", OnStopButton));
 
-            _buttonPanel.Visibility = Visibility.Visible;
-            if (_hideInputBar != null) _hideInputBar();
-            if (_scrollToBottom != null) _scrollToBottom();
+            PromptShown();
         }
 
         private void OnApprovalYes(object sender, RoutedEventArgs e) { SetApprovalResult(ApprovalResult.Approved); }
@@ -171,9 +187,7 @@ namespace NyoCoder
             AddTextBoxRow(_questionOtherBox, "Type your own answer...", CreateStandardButton("Submit", OnQuestionSubmitOther));
             _buttonPanel.Children.Add(CreateStandardButton("Stop", OnStopButton));
 
-            _buttonPanel.Visibility = Visibility.Visible;
-            if (_hideInputBar != null) _hideInputBar();
-            if (_scrollToBottom != null) _scrollToBottom();
+            PromptShown();
         }
 
         private void QuestionOtherBox_KeyDown(object sender, KeyEventArgs e)
@@ -248,9 +262,7 @@ namespace NyoCoder
             AddTextBoxRow(_questionOtherBox, "Suggest plan changes...", CreateStandardButton("Refine", OnPlanRefine));
             _buttonPanel.Children.Add(CreateStandardButton("Cancel", OnPlanCancel));
 
-            _buttonPanel.Visibility = Visibility.Visible;
-            if (_hideInputBar != null) _hideInputBar();
-            if (_scrollToBottom != null) _scrollToBottom();
+            PromptShown();
         }
 
         private void PlanRefineBox_KeyDown(object sender, KeyEventArgs e)
@@ -318,8 +330,8 @@ namespace NyoCoder
         private void HideInteractionUI()
         {
             _buttonPanel.Children.Clear();
-            _buttonPanel.Visibility = Visibility.Collapsed;
-            if (_showInputBar != null) _showInputBar();
+            _hasPrompt = false;
+            _promptChanged();
         }
 
         private void AddTextBoxRow(TextBox textBox, string hint, Button button)

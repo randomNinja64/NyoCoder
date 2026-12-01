@@ -49,14 +49,6 @@ namespace NyoCoder
             return false;
         }
 
-        /// <summary>
-        /// Hides the step progress indicator.
-        /// </summary>
-        private void HideStepDisplay()
-        {
-            EditorService.BeginInvokeOnUIThread(CollapseStepStatus, Dispatcher);
-        }
-
         private void CollapseStepStatus()
         {
             StepStatusText.Visibility = Visibility.Collapsed;

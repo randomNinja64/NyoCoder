@@ -69,8 +69,29 @@ namespace NyoCoder
             get { return Client != null && Client.Conversation != null && Client.Conversation.Count > 0; }
         }
 
+        /// <summary>A message was sent (or a saved chat loaded): the chat is no longer blank.</summary>
+        public bool Used { get; set; }
+
+        /// <summary>A new chat nothing has been sent to: not listed in the history panel, and New Chat reuses it.</summary>
+        public bool IsBlank
+        {
+            get { return !Used && ChatPath == null; }
+        }
+
+        /// <summary>The chat's mode: shown in the mode selector while the chat is shown.</summary>
+        public string Mode { get; set; }
+
+        /// <summary>What was typed in the input while another chat was shown.</summary>
+        public string Draft { get; set; }
+
         /// <summary>The image attached to the next message (base64), or null.</summary>
         public string AttachedImage { get; set; }
+
+        /// <summary>The attach button's tooltip for <see cref="AttachedImage"/>.</summary>
+        public string AttachedImageTip { get; set; }
+
+        /// <summary>The step counter is up: a plan has unfinished steps, and the turn hasn't hidden it.</summary>
+        public bool ShowSteps { get; set; }
 
         // ── The saved file ────────────────────────────────────────────
 
@@ -84,10 +105,8 @@ namespace NyoCoder
         /// <summary>The mode last saved, so a mode change saves only when it differs.</summary>
         public string SavedMode { get; set; }
 
-        // Set when the user leaves the chat while a reply is generating: the stopped turn
-        // isn't saved, and AfterRun (the switch) runs once the run is over.
+        // Set when the chat is closed while a reply is generating: the stopped turn isn't saved.
         public volatile bool DiscardTurn;
-        public Action AfterRun;
 
         /// <summary>The chat whose model title arrived mid-run; saved once the run is over.</summary>
         public string TitleSavePendingPath { get; set; }
@@ -223,6 +242,20 @@ namespace NyoCoder
             ResetSavedFile();
             _context.Jobs.Reset();
             _context.Planner.Reset();
+            ShowSteps = false;
+        }
+
+        /// <summary>
+        /// The chat is closed: a reply in progress stops and isn't saved, a prompt is
+        /// answered Stop, and background jobs are killed. UI thread.
+        /// </summary>
+        public void Close()
+        {
+            DiscardTurn = true;
+            _context.Stop.Request();
+            if (InteractionManager != null)
+                InteractionManager.CancelPending();
+            _context.Jobs.Dispose();
         }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace NyoCoder
@@ -16,96 +17,93 @@ namespace NyoCoder
             SetInputBarGenerationMode(false);
         }
 
+        // The input bar's mode as last set: the shown chat is generating a reply.
+        private bool _inputBarGenerating;
+
         /// <summary>
-        /// Switches the input bar between idle (Send / New Chat) and generation (Steer / Stop) modes.
+        /// Switches the input bar between idle and generation modes. A prompt waiting in
+        /// the shown chat takes the input bar's place.
         /// </summary>
         private void SetInputBarGenerationMode(bool generating)
         {
             EditorService.InvokeOnUIThread(() =>
             {
-                InputBar.Visibility = Visibility.Visible;
-                InputSendButton.Content = generating ? "Steer" : "Send";
-                InputSendButton.ToolTip = generating ? SteerInputTooltip : null;
+                _inputBarGenerating = generating;
+                InputBar.Visibility = _session.InteractionManager.HasPrompt ? Visibility.Collapsed : Visibility.Visible;
                 InputBox.ToolTip = generating ? SteerInputTooltip : null;
-                NewChatButton.Content = generating ? "Stop" : "New Chat";
-                NewChatButton.ToolTip = generating ? StopGenerationTooltip : null;
                 ModeSelector.IsEnabled = !generating;
                 AttachImageButton.IsEnabled = !generating;
-
-                if (!generating)
-                {
-                    _session.MessageDispatcher.ClearSteerQueue();
-                }
+                UpdateSendButton();
 
                 InputBox.Focus();
             }, Dispatcher);
         }
 
         /// <summary>
-        /// Handles the Send / Steer button click.
+        /// Send when idle; while generating, Steer with text typed and Stop without. UI thread.
+        /// </summary>
+        private void UpdateSendButton()
+        {
+            if (!_inputBarGenerating)
+            {
+                InputSendButton.Content = "Send";
+                InputSendButton.ToolTip = null;
+            }
+            else if (HasInputText())
+            {
+                InputSendButton.Content = "Steer";
+                InputSendButton.ToolTip = SteerInputTooltip;
+            }
+            else
+            {
+                InputSendButton.Content = "Stop";
+                InputSendButton.ToolTip = StopGenerationTooltip;
+            }
+        }
+
+        private bool HasInputText()
+        {
+            return !TextNormalization.IsNullOrWhiteSpace(InputBox.Text);
+        }
+
+        // Steer and Stop swap as text comes and goes.
+        private void InputBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_session != null)
+                UpdateSendButton();
+        }
+
+        /// <summary>
+        /// Handles the Send / Steer / Stop button click.
         /// </summary>
         private void InputSendButton_Click(object sender, RoutedEventArgs e)
         {
+            // Stop while generating with nothing typed. Enter never stops: only the button does.
+            if (_session.IsRunning && !HasInputText())
+            {
+                _session.Context.Stop.Request();
+                return;
+            }
+
             SubmitInputMessage();
         }
 
         /// <summary>
-        /// Handles the New Chat / Stop button click.
-        /// While generating, requests a stop; otherwise starts a fresh session.
+        /// Handles the New Chat button click: shows a new chat; the others, including one
+        /// generating, keep running.
         /// </summary>
         private void NewChatButton_Click(object sender, RoutedEventArgs e)
         {
-            ChatSession session = _session;
-
-            // Stop button while a generation is running
-            if (session.IsRunning)
-            {
-                session.Context.Stop.Request();
-                return;
-            }
-
-            if (!session.Context.TryBeginRun())
-                return;
-
-            LLMClient newClient = LLMClient.CreateFromConfig();
-            if (newClient == null)
-            {
-                session.Context.EndRun();
-                return;
-            }
-
-            session.Client = newClient;
-            ClearOutput();
-            InputBox.Clear();
-            session.MessageDispatcher.ClearSteerQueue();
-            ShowInputBar();
-            session.Context.EndRun();
-        }
-
-        /// <summary>True while the shown chat is generating a reply (or loading).</summary>
-        public bool IsChatRunning
-        {
-            get { return _session.IsRunning; }
+            NewChat();
         }
 
         /// <summary>
-        /// The Ask NyoCoder command: a fresh, empty chat with the input bar ready. Does nothing
-        /// while a reply is generating. UI thread.
+        /// The Ask NyoCoder command: a new chat (the others keep running), ready to type in. UI thread.
         /// </summary>
         public void StartFreshChat()
         {
-            ChatSession session = _session;
-            if (!session.Context.TryBeginRun())
-                return;
-
-            LLMClient newClient = LLMClient.CreateFromConfig();
-            if (newClient != null)
-            {
-                session.Client = newClient;
-                ClearOutput();
-                ShowInputBar();
-            }
-            session.Context.EndRun();
+            NewChat();
+            InputBox.Focus();
         }
 
         /// <summary>
@@ -113,6 +111,9 @@ namespace NyoCoder
         /// </summary>
         private void AttachImageButton_Checked(object sender, RoutedEventArgs e)
         {
+            if (_showingSession)
+                return;   // The chat shown already has its image.
+
             Microsoft.Win32.OpenFileDialog openFileDialog = new Microsoft.Win32.OpenFileDialog
             {
                 Filter = "Image files (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp|All files (*.*)|*.*",
@@ -130,7 +131,8 @@ namespace NyoCoder
                     _session.AttachedImage = Convert.ToBase64String(imageBytes);
                     
                     // Update tooltip to show image is attached
-                    AttachImageButton.ToolTip = "Image attached: " + Path.GetFileName(imagePath);
+                    _session.AttachedImageTip = "Image attached: " + Path.GetFileName(imagePath);
+                    AttachImageButton.ToolTip = _session.AttachedImageTip;
                 }
                 catch (Exception ex)
                 {
@@ -155,8 +157,12 @@ namespace NyoCoder
         /// </summary>
         private void AttachImageButton_Unchecked(object sender, RoutedEventArgs e)
         {
+            if (_showingSession)
+                return;   // Another chat shown: this one's image stays with it.
+
             // Clear the attached image
             _session.AttachedImage = null;
+            _session.AttachedImageTip = null;
             AttachImageButton.ToolTip = null;
         }
 
@@ -201,14 +207,15 @@ namespace NyoCoder
         /// </summary>
         private void StartBackgroundTurnIfReady(ChatSession session)
         {
-            if (!session.Context.Jobs.HasFinished || session.AfterRun != null || !session.HasConversation)
+            if (!_sessions.Contains(session) || !session.Context.Jobs.HasFinished || !session.HasConversation)
                 return;
             if (!session.Context.TryBeginRun())
                 return;
 
-            SetInputBarGenerationMode(true);
+            if (session == _session)
+                SetInputBarGenerationMode(true);
             session.Context.Stop.Reset();
-            session.MessageDispatcher.RunBackgroundResults(session.Client, SelectedModeId());
+            session.MessageDispatcher.RunBackgroundResults(session.Client, session.Mode);
         }
 
         /// <summary>
@@ -216,12 +223,8 @@ namespace NyoCoder
         /// </summary>
         private void StartConversation(string message)
         {
-            // Read selected mode from the ComboBox — driven by ModeRegistry.
-            string modeId = ModeSelector.SelectedValue as string;
-            if (string.IsNullOrEmpty(modeId))
-                modeId = ModeIds.Agent;
-
             ChatSession session = _session;
+            string modeId = session.Mode ?? ModeIds.Agent;
             NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
             LLMClient llmClient = session.Client;
 
@@ -255,6 +258,7 @@ namespace NyoCoder
                 session.Client = llmClient;
                 ClearOutput();
             }
+            session.Used = true;
             NameChatFrom(session, message);
 
             string userMessageDisplay = message;

@@ -12,15 +12,16 @@ namespace NyoCoder
 
         private void ModeSelector_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
+            // No selection: the list is being rebuilt (modes edited), and reselects next.
+            if (ModeSelector.SelectedItem != null)
+                _session.Mode = SelectedModeId();
             SyncTokenTrackerMode();
             SaveModeChange();
         }
 
         private void RefreshModeSelector()
         {
-            string preserveId = ModeSelector.SelectedValue as string;
-            if (string.IsNullOrEmpty(preserveId))
-                preserveId = _session.Tokens.CurrentModeId ?? ModeIds.Agent;
+            string preserveId = _session.Mode ?? ModeIds.Agent;
 
             ModeSelector.ItemsSource = ModeRegistry.GetOrderedForDisplay();
             SelectModeById(preserveId);

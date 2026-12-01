@@ -352,19 +352,9 @@ namespace NyoCoder
             }
         }
 
+        // A new chat; chats already open keep running.
         private void AskNyoCoderCallback(object sender, EventArgs e)
         {
-            NyoCoderControl existing = ToolWindowControl;
-            if (existing != null && existing.IsChatRunning)
-            {
-                System.Windows.Forms.MessageBox.Show(
-                    "An AI request is already in progress. Please wait for it to complete.",
-                    "NyoCoder",
-                    System.Windows.Forms.MessageBoxButtons.OK,
-                    System.Windows.Forms.MessageBoxIcon.Information);
-                return;
-            }
-
             // ShowToolWindow also runs onboarding when needed
             ShowToolWindow(null, EventArgs.Empty);
 

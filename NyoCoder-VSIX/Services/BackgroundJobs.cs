@@ -250,6 +250,14 @@ namespace NyoCoder
             return numbers;
         }
 
+        /// <summary>The chat was closed: kills its jobs and forgets it.</summary>
+        public void Dispose()
+        {
+            Reset();
+            lock (AllChats)
+                AllChats.Remove(this);
+        }
+
         /// <summary>A new or loaded chat, or Visual Studio closing: kills every job, drops undelivered results, and numbers from 1 again.</summary>
         public void Reset()
         {

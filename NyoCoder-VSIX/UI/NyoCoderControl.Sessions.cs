@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Threading;
+
+namespace NyoCoder
+{
+    /// <summary>
+    /// The open chats (see SessionManager): each keeps running while another is shown. The
+    /// history panel switches between them and saved chats alike; a saved one is opened into
+    /// a new chat.
+    /// </summary>
+    public partial class NyoCoderControl
+    {
+        private readonly SessionManager _sessions = new SessionManager();
+
+        // The chat shown: its turns fill the list, its counts the status bar. Never null
+        // once the control is built.
+        private ChatSession _session;
+
+        // Set while ShowSession fills the input from the chat, so the controls' handlers
+        // don't treat it as the user's doing (the attach button would open its dialog).
+        private bool _showingSession;
+
+        /// <summary>
+        /// A new open chat, in the mode of the chat shown, its prompts and conversation loop
+        /// wired to this window. Its output and prompts reach the window only while it's shown.
+        /// </summary>
+        private ChatSession NewSession()
+        {
+            ChatSession session = new ChatSession(Dispatcher, CreateTurn);
+            session.Mode = _session != null ? _session.Mode : ModeIds.Agent;
+            session.Tokens.CurrentModeId = session.Mode;
+
+            Action scrollIfShown = () => EditorService.BeginInvokeOnUIThread(() =>
+            {
+                if (session == _session)
+                    ScrollChatToEnd();
+            }, Dispatcher, DispatcherPriority.Background);
+
+            InteractionManager interaction = new InteractionManager(
+                session.AppendText,
+                scrollIfShown,
+                promptChanged: () =>
+                {
+                    if (session == _session)
+                        UpdateInputControls();
+                },
+                startBlock: session.StartOutputBlock);
+            // Setting Stop also aborts whatever the run is blocked on (see StopSignal).
+            interaction.StopRequested += session.Context.Stop.Request;
+
+            MessageDispatcher dispatcher = new MessageDispatcher(
+                session.AppendText,
+                session.StartOutputBlock,
+                session.AppendLine,
+                session.ApplyMarkdown,
+                () => session.Context.Stop.Requested,
+                count => session.Tokens.ResetCharacterCount(count),
+                session.Tokens.AddToCharacterCount,
+                () => OnSessionIdle(session),
+                () => EditorService.BeginInvokeOnUIThread(() => HideSteps(session), Dispatcher),
+                modeId => EditorService.InvokeOnUIThread(() => SetSessionMode(session, modeId), Dispatcher),
+                () => EditorService.BeginInvokeOnUIThread(() => RefreshSteps(session), Dispatcher),
+                scrollIfShown,
+                session.Tokens,
+                interaction,
+                Dispatcher,
+                session.Context);
+            dispatcher.TurnEnding = (client, typed, isNew) => OnTurnEnding(session, client, typed, isNew);
+            dispatcher.RunFinished = () => OnRunFinished(session);
+
+            session.InteractionManager = interaction;
+            session.MessageDispatcher = dispatcher;
+            session.Context.Jobs.ResultsReady += () =>
+                EditorService.BeginInvokeOnUIThread(() => StartBackgroundTurnIfReady(session), Dispatcher);
+            session.OutputAppended += () =>
+            {
+                if (session == _session)
+                    ScrollChatToEnd();
+            };
+
+            _sessions.Add(session);
+            return session;
+        }
+
+        /// <summary>Shows <paramref name="session"/> in place of the chat shown, which keeps running. UI thread.</summary>
+        private void SwitchTo(ChatSession session)
+        {
+            if (session == _session)
+                return;
+
+            // What was typed stays with its chat; so does an attached image (AttachedImage).
+            if (_session != null)
+                _session.Draft = InputBox.Text;
+            ShowSession(session);
+        }
+
+        /// <summary>
+        /// Shows <paramref name="session"/>: its turns (at the end), counts, step counter,
+        /// draft, attached image, mode, Send/Stop, and any prompt waiting for the user. UI thread.
+        /// </summary>
+        private void ShowSession(ChatSession session)
+        {
+            if (_session != null)
+                _session.Tokens.Detach();
+            _session = session;
+
+            // The pane may have been resized while another chat was shown.
+            foreach (ChatTurn turn in session.Turns)
+                ApplyDocumentPageWidth(turn);
+            ChatList.ItemsSource = session.Turns;
+            session.Tokens.Attach(TokenStatusText, StepTokenStatusText, SubagentStatusRow);
+            if (session.ShowSteps)
+                RefreshStepDisplay();
+            else
+                CollapseStepStatus();
+
+            _showingSession = true;
+            try
+            {
+                InputBox.Text = session.Draft ?? string.Empty;
+                InputBox.CaretIndex = InputBox.Text.Length;
+                AttachImageButton.IsChecked = session.AttachedImage != null;
+                AttachImageButton.ToolTip = session.AttachedImageTip;
+            }
+            finally
+            {
+                _showingSession = false;
+            }
+            session.Draft = null;
+
+            SelectModeById(session.Mode);
+            UpdateInputControls();
+
+            if (HistoryPanel.Visibility == Visibility.Visible)
+                SelectCurrentChat();
+            ScrollToBottom();
+        }
+
+        /// <summary>
+        /// The chat's prompt (if any) in place of the input bar, and the input bar's
+        /// Send/Steer and New Chat/Stop for whether the chat is generating. UI thread.
+        /// </summary>
+        private void UpdateInputControls()
+        {
+            InteractionManager interaction = _session.InteractionManager;
+            if (ButtonPanel.Children.Count != 1 || ButtonPanel.Children[0] != interaction.PromptPanel)
+            {
+                ButtonPanel.Children.Clear();
+                ButtonPanel.Children.Add(interaction.PromptPanel);
+            }
+            ButtonPanel.Visibility = interaction.HasPrompt ? Visibility.Visible : Visibility.Collapsed;
+            SetInputBarGenerationMode(_session.IsRunning);
+        }
+
+        // On the conversation thread, as a turn ends and before its run is over.
+        private void OnSessionIdle(ChatSession session)
+        {
+            EditorService.InvokeOnUIThread(() =>
+            {
+                session.MessageDispatcher.ClearSteerQueue();
+                if (session == _session)
+                    SetInputBarGenerationMode(false);
+            }, Dispatcher);
+        }
+
+        /// <summary>New Chat: the blank chat if there is one, else a new one. UI thread.</summary>
+        private void NewChat()
+        {
+            if (_session.IsBlank)
+                return;   // Already a new chat.
+
+            ChatSession blank = _sessions.FindBlank();
+            SwitchTo(blank ?? NewSession());
+        }
+
+        /// <summary>
+        /// Closes <paramref name="session"/>: a reply in progress stops and isn't saved. If it
+        /// was shown, the blank new chat is shown instead (a new one if there is none). UI thread.
+        /// </summary>
+        private void CloseSession(ChatSession session)
+        {
+            _sessions.Remove(session);
+            session.Close();
+            if (session == _session)
+            {
+                ChatSession blank = _sessions.FindBlank();
+                SwitchTo(blank ?? NewSession());
+            }
+            if (HistoryPanel.Visibility == Visibility.Visible)
+                RefreshHistory();
+        }
+
+        /// <summary>
+        /// The solution opened or closed: its chats are another workspace's, so every open chat
+        /// is closed, as if Visual Studio had restarted, and a new one shown. Without asking:
+        /// Visual Studio has already switched.
+        /// </summary>
+        public void OnSolutionChanged()
+        {
+            EditorService.InvokeOnUIThread(() =>
+            {
+                foreach (ChatSession session in new List<ChatSession>(_sessions.All))
+                {
+                    if (session != _session)
+                        CloseSession(session);
+                }
+                if (!_session.IsBlank)
+                    CloseSession(_session);
+
+                if (HistoryPanel.Visibility == Visibility.Visible)
+                    RefreshHistory();
+            }, Dispatcher);
+        }
+
+        // ── Mode and steps, per chat ───────────────────────────────────
+
+        /// <summary>The run switched the chat's mode (plan handed to the agent). UI thread.</summary>
+        private void SetSessionMode(ChatSession session, string modeId)
+        {
+            session.Mode = modeId;
+            session.Tokens.CurrentModeId = modeId;
+            if (session == _session)
+                SelectModeById(modeId);
+        }
+
+        private void RefreshSteps(ChatSession session)
+        {
+            session.ShowSteps = HasUnfinishedStep(session.Context.Planner);
+            if (session == _session)
+                RefreshStepDisplay();
+        }
+
+        private void HideSteps(ChatSession session)
+        {
+            session.ShowSteps = false;
+            if (session == _session)
+                CollapseStepStatus();
+        }
+    }
+}

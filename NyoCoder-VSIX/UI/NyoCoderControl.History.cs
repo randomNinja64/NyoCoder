@@ -13,13 +13,16 @@ using System.Windows.Media.Imaging;
 namespace NyoCoder
 {
     /// <summary>
-    /// Chat history: auto-saves the chat after every turn and lists the workspace's saved
-    /// chats in a panel over the chat, where one can be opened, exported or deleted.
+    /// Chat history: auto-saves each chat after every turn and lists the open chats and the
+    /// workspace's saved ones in a panel over the chat, where one can be switched to, opened,
+    /// exported or deleted.
     /// </summary>
     public partial class NyoCoderControl
     {
-        private readonly ObservableCollection<ChatHistoryEntry> _historyEntries =
-            new ObservableCollection<ChatHistoryEntry>();
+        private readonly ObservableCollection<HistoryChat> _historyEntries =
+            new ObservableCollection<HistoryChat>();
+
+        private const string NewChatTitle = "New chat";
 
         private const string HistoryIconResource = "NyoCoder.History.png";
 
@@ -28,9 +31,15 @@ namespace NyoCoder
             HistoryList.ItemsSource = _historyEntries;
             LoadHistoryIcon();
 
+            // Always available: it switches between open chats even with history off.
+            HistoryButton.ToolTip = "History";
+
             // Lives as long as the tool window, like the indexing status subscription.
-            ConfigHandler.Saved += () => EditorService.BeginInvokeOnUIThread(RefreshHistoryAvailability, Dispatcher);
-            RefreshHistoryAvailability();
+            ConfigHandler.Saved += () => EditorService.BeginInvokeOnUIThread(() =>
+            {
+                if (HistoryPanel.Visibility == Visibility.Visible)
+                    RefreshHistory();
+            }, Dispatcher);
         }
 
         /// <summary>Our history icon, drawn in the theme's text color.</summary>
@@ -89,16 +98,6 @@ namespace NyoCoder
         private static bool IsHistoryEnabled()
         {
             return ConfigHandler.GetChatHistoryLimit() > 0;
-        }
-
-        private void RefreshHistoryAvailability()
-        {
-            bool enabled = IsHistoryEnabled();
-            HistoryButton.IsEnabled = enabled;
-            HistoryButton.Opacity = enabled ? 1.0 : 0.4;
-            HistoryButton.ToolTip = enabled ? "History" : "History (off: set Chat History in the Context options)";
-            if (!enabled)
-                CloseHistory();
         }
 
         // ── Saving ─────────────────────────────────────────────────────
@@ -222,7 +221,7 @@ namespace NyoCoder
             {
                 Title = session.Title,
                 Workspace = session.Workspace,
-                Mode = SelectedModeId(),
+                Mode = session.Mode,
                 Messages = new List<LLMClient.ChatMessage>(llmClient.Conversation)
             };
 
@@ -249,7 +248,7 @@ namespace NyoCoder
             ChatSession session = _session;
             if (session == null || session.ChatPath == null || session.IsRunning
                 || ModeSelector.SelectedItem == null
-                || string.Equals(SelectedModeId(), session.SavedMode, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(session.Mode, session.SavedMode, StringComparison.OrdinalIgnoreCase))
                 return;
             SaveSession(session, session.Client);
         }
@@ -260,48 +259,13 @@ namespace NyoCoder
             return string.IsNullOrEmpty(modeId) ? ModeIds.Agent : modeId;
         }
 
-        // ── Leaving a chat ─────────────────────────────────────────────
-
-        /// <summary>
-        /// Runs <paramref name="then"/> now, or, while a reply is generating, stops it and
-        /// runs it once the run is over (the stopped turn isn't saved). With
-        /// <paramref name="ask"/>, the user confirms first. False if they chose to stay.
-        /// </summary>
-        private bool LeaveChat(Action then, bool ask)
-        {
-            ChatSession session = _session;
-            if (!session.IsRunning)
-            {
-                then();
-                return true;
-            }
-
-            if (ask)
-            {
-                MessageBoxResult answer = MessageBox.Show(
-                    "A reply is still being generated. Stop it and leave this chat? The unfinished turn won't be saved.",
-                    "Chat in Progress", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-                if (answer != MessageBoxResult.Yes)
-                    return false;
-            }
-
-            session.DiscardTurn = true;
-            session.AfterRun = then;
-            session.Context.Stop.Request();
-            session.InteractionManager.CancelPending();
-            return true;
-        }
-
         // On the conversation thread, once the run is over.
         private void OnRunFinished(ChatSession session)
         {
             EditorService.BeginInvokeOnUIThread(() =>
             {
-                Action then = session.AfterRun;
-                session.AfterRun = null;
-
                 // A model title that arrived mid-run, after its turn-end save. Not for a
-                // discarded turn: saving now would keep the turn the user left.
+                // discarded turn: saving now would keep the turn of a closed chat.
                 string titlePath = session.TitleSavePendingPath;
                 session.TitleSavePendingPath = null;
                 if (titlePath != null && !session.DiscardTurn && titlePath == session.ChatPath)
@@ -310,96 +274,50 @@ namespace NyoCoder
                     catch (Exception) { }
                 }
 
-                session.DiscardTurn = false;
-                if (then != null)
-                    then();
+                // The input bar shows Send again now the run is over.
+                if (session == _session)
+                    UpdateInputControls();
 
                 // Results that finished after the turn's last look at them.
                 StartBackgroundTurnIfReady(session);
             }, Dispatcher);
         }
 
-        /// <summary>Starts an empty chat; the next message creates the client.</summary>
-        private void StartNewChat()
-        {
-            ChatSession session = _session;
-            if (!session.Context.TryBeginRun())
-                return;
-
-            session.Client = null;
-            ClearOutput();
-            InputBox.Clear();
-            session.MessageDispatcher.ClearSteerQueue();
-            session.Context.EndRun();
-        }
-
-        /// <summary>
-        /// The solution opened or closed: its chats are another workspace's, so a chat in
-        /// progress is left for a new one, without asking (VS has already switched).
-        /// </summary>
-        public void OnSolutionChanged()
-        {
-            EditorService.InvokeOnUIThread(() =>
-            {
-                if (HistoryPanel.Visibility == Visibility.Visible)
-                    RefreshHistory();
-
-                ChatSession session = _session;
-                bool hasChat = session.IsRunning || session.ChatPath != null || session.HasConversation;
-                if (hasChat)
-                    LeaveChat(StartNewChat, false);
-            }, Dispatcher);
-        }
-
         // ── Loading ────────────────────────────────────────────────────
 
-        private void LoadChat(string path)
+        /// <summary>Opens a saved chat into a new open chat, and shows it. UI thread.</summary>
+        private void OpenSavedChat(string path)
         {
-            ChatSession session = _session;
-            if (!session.Context.TryBeginRun())
-                return;
-
+            ChatSessionData chat;
             try
             {
-                ChatSessionData chat;
-                try
-                {
-                    chat = ChatHistory.Load(path);
-                }
-                catch (Exception ex)
-                {
-                    ShowError("Failed to load chat: " + ex.Message);
-                    return;
-                }
-
-                LLMClient client = LLMClient.CreateFromConfig();
-                if (client == null)
-                    return;
-                client.Conversation = chat.Messages;
-                session.Client = client;
-
-                ClearOutput();
-                InputBox.Clear();
-                session.MessageDispatcher.ClearSteerQueue();
-                session.MessageDispatcher.BeginSession();
-
-                ReplayConversation(session, chat.Messages);
-                session.Tokens.ResetCharacterCount(client.GetConversationCharacterCount(client.Conversation));
-
-                // Before the session fields are set, so selecting it doesn't save the chat.
-                string mode = HasMode(chat.Mode) ? chat.Mode : ModeIds.Agent;
-                SelectModeById(mode);
-
-                session.ChatPath = path;
-                session.Title = chat.Title;
-                session.Workspace = chat.Workspace;
-                session.SavedMode = SelectedModeId();
-                ScrollToBottom();
+                chat = ChatHistory.Load(path);
             }
-            finally
+            catch (Exception ex)
             {
-                session.Context.EndRun();
+                ShowError("Failed to load chat: " + ex.Message);
+                return;
             }
+
+            LLMClient client = LLMClient.CreateFromConfig();
+            if (client == null)
+                return;
+            client.Conversation = chat.Messages;
+
+            ChatSession session = NewSession();
+            session.Client = client;
+            session.Used = true;
+            session.ChatPath = path;
+            session.Title = chat.Title;
+            session.Workspace = chat.Workspace;
+            session.Mode = HasMode(chat.Mode) ? chat.Mode : ModeIds.Agent;
+            session.SavedMode = session.Mode;
+            session.Tokens.CurrentModeId = session.Mode;
+            session.MessageDispatcher.BeginSession();
+
+            ReplayConversation(session, chat.Messages);
+            session.Tokens.ResetCharacterCount(client.GetConversationCharacterCount(client.Conversation));
+            SwitchTo(session);
         }
 
         /// <summary>
@@ -512,17 +430,41 @@ namespace NyoCoder
             e.Handled = true;
         }
 
+        /// <summary>
+        /// Lists the saved chats, newest first, under the open chats that have no saved file
+        /// (new chats, or every chat with history off), newest first too. A blank chat (nothing
+        /// sent yet) isn't listed: New Chat gets back to it.
+        /// </summary>
         private void RefreshHistory()
         {
             _historyEntries.Clear();
+            bool enabled = IsHistoryEnabled();
             string workspace = ChatHistory.CurrentWorkspace();
-            if (workspace != null)
+            List<ChatHistoryEntry> saved = enabled && workspace != null
+                ? ChatHistory.Read(ChatHistory.DirectoryFor(workspace))
+                : new List<ChatHistoryEntry>();
+
+            HashSet<ChatSession> listed = new HashSet<ChatSession>();
+            foreach (ChatHistoryEntry entry in saved)
             {
-                foreach (ChatHistoryEntry entry in ChatHistory.Read(ChatHistory.DirectoryFor(workspace)))
-                    _historyEntries.Add(entry);
+                ChatSession session = _sessions.FindByPath(entry.Path);
+                if (session != null)
+                    listed.Add(session);
             }
 
-            HistoryEmptyText.Text = workspace != null ? "(empty)" : "No workspace open.";
+            for (int i = _sessions.All.Count - 1; i >= 0; i--)
+            {
+                ChatSession session = _sessions.All[i];
+                if (!listed.Contains(session) && !session.IsBlank)
+                    _historyEntries.Add(new HistoryChat(session.Title ?? NewChatTitle, session.ChatPath, session));
+            }
+            foreach (ChatHistoryEntry entry in saved)
+                _historyEntries.Add(new HistoryChat(entry.Title, entry.Path, _sessions.FindByPath(entry.Path)));
+
+            if (!enabled)
+                HistoryEmptyText.Text = "Chat history is off: set Chat History in the Context options.";
+            else
+                HistoryEmptyText.Text = workspace != null ? "(empty)" : "No workspace open.";
             HistoryEmptyText.Visibility = _historyEntries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             SelectCurrentChat();
         }
@@ -532,9 +474,9 @@ namespace NyoCoder
         private void SelectCurrentChat()
         {
             HistoryList.SelectedItem = null;
-            foreach (ChatHistoryEntry entry in _historyEntries)
+            foreach (HistoryChat entry in _historyEntries)
             {
-                entry.IsCurrent = IsCurrentChat(entry);
+                entry.IsCurrent = entry.Session != null && entry.Session == _session;
                 if (entry.IsCurrent)
                 {
                     HistoryList.SelectedItem = entry;
@@ -543,23 +485,18 @@ namespace NyoCoder
             }
         }
 
-        private bool IsCurrentChat(ChatHistoryEntry entry)
-        {
-            return string.Equals(entry.Path, _session.ChatPath, StringComparison.OrdinalIgnoreCase);
-        }
-
         private void HistoryItem_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
             ListBoxItem item = sender as ListBoxItem;
             if (item != null)
-                OpenHistoryEntry(item.DataContext as ChatHistoryEntry);
+                OpenHistoryEntry(item.DataContext as HistoryChat);
         }
 
         // Opening is on click or Enter, not selection change, so arrowing through the
         // list doesn't load every chat passed. Delete acts on the selected row.
         private void HistoryList_KeyDown(object sender, KeyEventArgs e)
         {
-            ChatHistoryEntry entry = HistoryList.SelectedItem as ChatHistoryEntry;
+            HistoryChat entry = HistoryList.SelectedItem as HistoryChat;
             if (e.Key == Key.Enter)
                 OpenHistoryEntry(entry);
             else if (e.Key == Key.Delete && entry != null)
@@ -569,12 +506,16 @@ namespace NyoCoder
             e.Handled = true;
         }
 
-        private void OpenHistoryEntry(ChatHistoryEntry entry)
+        /// <summary>Shows the chat if it is open; otherwise opens its saved file in a new chat.</summary>
+        private void OpenHistoryEntry(HistoryChat entry)
         {
             if (entry == null)
                 return;
-            if (IsCurrentChat(entry))
+
+            ChatSession open = entry.Session ?? _sessions.FindByPath(entry.Path);
+            if (open != null)
             {
+                SwitchTo(open);
                 CloseHistory();
                 return;
             }
@@ -586,9 +527,8 @@ namespace NyoCoder
                 return;
             }
 
-            string path = entry.Path;
-            if (LeaveChat(() => LoadChat(path), true))
-                CloseHistory();
+            OpenSavedChat(entry.Path);
+            CloseHistory();
         }
 
         // Built when it opens, for the chat right-clicked.
@@ -597,7 +537,7 @@ namespace NyoCoder
             DependencyObject node = e.OriginalSource as DependencyObject;
             while (node != null && !(node is ListBoxItem))
                 node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
-            ChatHistoryEntry entry = node != null ? ((ListBoxItem)node).DataContext as ChatHistoryEntry : null;
+            HistoryChat entry = node != null ? ((ListBoxItem)node).DataContext as HistoryChat : null;
             if (entry == null)
             {
                 e.Handled = true;   // No menu over empty space.
@@ -606,7 +546,8 @@ namespace NyoCoder
 
             ContextMenu menu = HistoryList.ContextMenu;
             menu.Items.Clear();
-            menu.Items.Add(MenuItemFor("Export...", () => ExportChat(entry)));
+            if (entry.Path != null)   // An open chat not saved yet has no file to copy.
+                menu.Items.Add(MenuItemFor("Export...", () => ExportChat(entry)));
             menu.Items.Add(MenuItemFor("Delete", () => DeleteChat(entry)));
         }
 
@@ -618,7 +559,7 @@ namespace NyoCoder
         }
 
         // A copy of the saved file: auto-save keeps it current after every turn.
-        private void ExportChat(ChatHistoryEntry entry)
+        private void ExportChat(HistoryChat entry)
         {
             Microsoft.Win32.SaveFileDialog dialog = new Microsoft.Win32.SaveFileDialog();
             dialog.Filter = "Chat (*.json)|*.json";
@@ -636,38 +577,31 @@ namespace NyoCoder
             }
         }
 
-        private void DeleteChat(ChatHistoryEntry entry)
+        private void DeleteChat(HistoryChat entry)
         {
+            ChatSession open = entry.Session;
+            string question = open != null && open.IsRunning
+                ? "\"" + entry.Title + "\" is still replying. Delete it anyway? This can't be undone."
+                : "Delete \"" + entry.Title + "\"? This can't be undone.";
             MessageBoxResult answer = MessageBox.Show(
-                "Delete \"" + entry.Title + "\"? This can't be undone.",
-                "Delete Chat", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                question, "Delete Chat", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
             if (answer != MessageBoxResult.Yes)
                 return;
 
-            string path = entry.Path;
-            if (!IsCurrentChat(entry))
-            {
-                DeleteChatFile(path);
-                return;
-            }
+            // Close it first, or its next auto-save would write the chat back.
+            if (open != null)
+                CloseSession(open);
 
-            // Leave it first, or its next auto-save would write it back.
-            LeaveChat(() =>
+            if (entry.Path != null)
             {
-                StartNewChat();
-                DeleteChatFile(path);
-            }, true);
-        }
-
-        private void DeleteChatFile(string path)
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex)
-            {
-                ShowError("Failed to delete chat: " + ex.Message);
+                try
+                {
+                    File.Delete(entry.Path);
+                }
+                catch (Exception ex)
+                {
+                    ShowError("Failed to delete chat: " + ex.Message);
+                }
             }
             if (HistoryPanel.Visibility == Visibility.Visible)
                 RefreshHistory();

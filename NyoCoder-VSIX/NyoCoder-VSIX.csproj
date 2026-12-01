@@ -220,6 +220,9 @@
     <Compile Include="UI\NyoCoderControl.History.cs" />
     <Compile Include="UI\NyoCoderControl.Input.cs" />
     <Compile Include="UI\NyoCoderControl.Modes.cs" />
+    <Compile Include="UI\NyoCoderControl.Sessions.cs" />
+    <Compile Include="UI\SessionManager.cs" />
+    <Compile Include="UI\HistoryChat.cs" />
     <Compile Include="UI\OnboardingWizardForm.cs">
       <SubType>Form</SubType>
     </Compile>

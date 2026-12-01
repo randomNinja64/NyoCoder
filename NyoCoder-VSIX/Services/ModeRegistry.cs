@@ -47,12 +47,6 @@ namespace NyoCoder
             RebuildResolved();
         }
 
-        public static string GetModesFilePath()
-        {
-            Initialize();
-            return _modesFilePath;
-        }
-
         /// <summary>
         /// Returns modes for UI display: built-in modes (Agent, Plan, Debug) first,
         /// then custom modes in their definition order.
@@ -254,21 +248,6 @@ namespace NyoCoder
                     return candidate;
                 n++;
             }
-        }
-
-        public static bool HasBuiltInOverride(string id)
-        {
-            Initialize();
-            return _builtInOverrides.ContainsKey(id);
-        }
-
-        public static ModeDefinition GetBuiltInResolved(string id)
-        {
-            Initialize();
-            ModeDefinition mode;
-            if (_resolved.TryGetValue(id, out mode) && mode.IsBuiltIn)
-                return mode.Clone();
-            return ModeDefaults.CreateBuiltInDefault(id);
         }
 
         private static void LoadFromDisk()

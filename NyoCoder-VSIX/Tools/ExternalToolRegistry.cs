@@ -386,13 +386,6 @@ namespace NyoCoder
         /// <summary>
         /// Executes an external tool by spawning its process and communicating via stdin/stdout.
         /// </summary>
-        public static void ExecuteToolCall(string toolName, string arguments, out string toolContent, out int exitCode)
-        {
-            string imageBase64;
-            string imageMime;
-            ExecuteToolCall(toolName, arguments, out toolContent, out exitCode, out imageBase64, out imageMime);
-        }
-
         public static void ExecuteToolCall(string toolName, string arguments, out string toolContent, out int exitCode,
             out string imageBase64, out string imageMime)
         {

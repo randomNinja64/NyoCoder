@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-
 namespace NyoCoder
 {
     /// <summary>
@@ -91,9 +88,6 @@ namespace NyoCoder
             "search_replace"
         };
 
-        private static readonly HashSet<string> DefaultPlanToolSet =
-            new HashSet<string>(DefaultPlanTools, StringComparer.OrdinalIgnoreCase);
-
         public static string GetDefaultDisplayName(string id)
         {
             switch (id)
@@ -131,11 +125,6 @@ namespace NyoCoder
         public static int GetDefaultMaxBackgroundJobs(string id)
         {
             return id == ModeIds.Agent ? 4 : 0;
-        }
-
-        public static bool IsDefaultPlanTool(string toolName)
-        {
-            return !string.IsNullOrEmpty(toolName) && DefaultPlanToolSet.Contains(toolName);
         }
 
         public static ModeDefinition CreateBuiltInDefault(string id)

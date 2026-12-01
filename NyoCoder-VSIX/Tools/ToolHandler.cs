@@ -22,22 +22,6 @@ public static class ToolHandler
         }
     }
 
-    /// <summary>Unified result fields for built-in and external tools (text + optional image).</summary>
-    public struct ToolExecutionResult
-    {
-        public string Text;
-        public string ImageBase64;
-        public string ImageMime;
-        public int ExitCode;
-    }
-
-    public static bool ExecuteToolCall(ToolCall call, string modeId, out string toolContent, out int exitCode)
-    {
-        string imageBase64;
-        string imageMime;
-        return ExecuteToolCall(call, modeId, out toolContent, out exitCode, out imageBase64, out imageMime);
-    }
-
     public static bool ExecuteToolCall(ToolCall call, string modeId, out string toolContent, out int exitCode,
         out string imageBase64, out string imageMime)
     {

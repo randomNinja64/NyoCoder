@@ -165,15 +165,6 @@ namespace NyoCoder
             return enabled;
         }
 
-        /// <summary>
-        /// Builds the JSON array of tool definitions for the LLM API.
-        /// Uses Agent mode (all tools) by default.
-        /// </summary>
-        public static JArray BuildToolsArray()
-        {
-            return BuildToolsArray(ModeIds.Agent);
-        }
-
         private static ToolEntry[] BuiltInEntries()
         {
             return new ToolEntry[]

@@ -42,7 +42,6 @@ namespace NyoCoder
         private double _fontSize = 12;
         private double _pageWidth = double.NaN;
         public bool IsCompleted { get { return _completed; } }
-        public bool HasDocument { get { return _document != null; } }
 
         public FlowDocument Document
         {

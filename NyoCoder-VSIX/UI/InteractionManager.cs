@@ -127,16 +127,8 @@ namespace NyoCoder
 
         /// <summary>
         /// Blocks the calling thread until the user approves, rejects, or stops.
-        /// Must be called from a background thread.
-        /// </summary>
-        public ApprovalResult RequestToolApproval(string toolName, string arguments)
-        {
-            return RequestToolApproval(toolName, arguments, null);
-        }
-
-        /// <summary>
-        /// As <see cref="RequestToolApproval(string, string)"/>, for a file edit whose preview
-        /// is in the editor while the chat is shown.
+        /// Must be called from a background thread. <paramref name="edit"/>, when set, is a file
+        /// edit whose preview is in the editor while the chat is shown.
         /// </summary>
         public ApprovalResult RequestToolApproval(string toolName, string arguments, EditPreview edit)
         {

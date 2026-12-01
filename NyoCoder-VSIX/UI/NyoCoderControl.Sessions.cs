@@ -120,6 +120,7 @@ namespace NyoCoder
             _session = session;
             session.Context.IsShown = true;
             session.HasUnseenReply = false;
+            session.LastShown = DateTime.UtcNow;
 
             // The pane may have been resized while another chat was shown.
             foreach (ChatTurn turn in session.Turns)
@@ -194,6 +195,7 @@ namespace NyoCoder
 
             ChatSession blank = _sessions.FindBlank();
             SwitchTo(blank ?? NewSession());
+            EnforceSessionLimit();
         }
 
         /// <summary>
@@ -252,6 +254,135 @@ namespace NyoCoder
                     row.Refresh();
             }
             UpdateHistoryButton();
+
+            // A reply ending or a prompt answered can leave a chat to close for the limit.
+            EnforceSessionLimit();
+        }
+
+        // ── Open-chat limit ────────────────────────────────────────────
+
+        // Open chats kept at once. Not a setting: an idle chat costs only memory (its rendered
+        // turns), and this bounds it when browsing history opens one chat after another.
+        private const int MaxOpenChats = 8;
+
+        /// <summary>
+        /// Closes chats beyond <see cref="MaxOpenChats"/> while any can go: never the one shown, a busy one (replying, waiting for the user, or with
+        /// background jobs), or one with no saved file (it would be lost), except a blank one.
+        /// Blank chats go first, then the least recently shown. Chats busy when over the limit
+        /// are closed once idle (state changes call this). UI thread.
+        /// </summary>
+        private void EnforceSessionLimit()
+        {
+            while (_sessions.All.Count > MaxOpenChats)
+            {
+                ChatSession next = NextToClose();
+                if (next == null)
+                    break;
+                CloseSession(next);
+            }
+        }
+
+        private ChatSession NextToClose()
+        {
+            ChatSession pick = null;
+            foreach (ChatSession session in _sessions.All)
+            {
+                bool closable = session != _session && !session.IsBusy
+                    && (session.IsBlank || session.ChatPath != null);
+                if (!closable)
+                    continue;
+                if (session.IsBlank)
+                    return session;
+                if (pick == null || session.LastShown < pick.LastShown)
+                    pick = session;
+            }
+            return pick;
+        }
+
+        /// <summary>
+        /// True while a chat in <paramref name="modeId"/> is replying or waiting for the user:
+        /// the Modes options don't delete the mode from under it. UI thread.
+        /// </summary>
+        public bool IsModeBusy(string modeId)
+        {
+            foreach (ChatSession session in _sessions.All)
+            {
+                if ((session.IsRunning || session.IsWaiting)
+                    && string.Equals(session.Mode, modeId, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Visual Studio is closing: if a chat is replying or waiting for the user, asks
+        /// whether to close anyway. False to keep Visual Studio open. UI thread.
+        /// </summary>
+        public bool ConfirmClose()
+        {
+            foreach (ChatSession session in _sessions.All)
+            {
+                if (session.IsRunning || session.IsWaiting)
+                {
+                    MessageBoxResult answer = MessageBox.Show(
+                        "Generation is still in progress; closing will lose any unfinished replies. Close anyway?",
+                        "Generation in Progress", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    return answer == MessageBoxResult.Yes;
+                }
+            }
+            return true;
+        }
+
+        // ── Options and modes, for every chat ──────────────────────────
+
+        /// <summary>
+        /// Options were saved: every chat's client is remade from them (server, key, model),
+        /// keeping its conversation; a busy chat's once its run is over. UI thread.
+        /// </summary>
+        private void OnOptionsSaved()
+        {
+            foreach (ChatSession session in _sessions.All)
+            {
+                if (session.IsRunning)
+                    session.ReloadPending = true;
+                else
+                    ReloadClient(session);
+            }
+        }
+
+        private static void ReloadClient(ChatSession session)
+        {
+            session.ReloadPending = false;
+            LLMClient old = session.Client;
+            string server = ConfigHandler.GetLlmServer();
+            if (old == null || TextNormalization.IsNullOrWhiteSpace(server))
+                return;   // A new chat makes its client on its first message.
+
+            LLMClient client = new LLMClient(server, ConfigHandler.GetApiKey() ?? string.Empty, ConfigHandler.GetModel() ?? string.Empty);
+            client.Conversation = old.Conversation;
+            session.Client = client;
+        }
+
+        /// <summary>
+        /// Modes were edited: a chat whose mode was deleted goes to Agent, and a saved idle one
+        /// saves the change at once (a busy one with its turn). UI thread.
+        /// </summary>
+        private void OnModesEdited()
+        {
+            HashSet<string> modes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ModeDefinition mode in ModeRegistry.GetOrderedForDisplay())
+                modes.Add(mode.Id);
+
+            foreach (ChatSession session in _sessions.All)
+            {
+                if (session.Mode == null || modes.Contains(session.Mode))
+                    continue;
+                session.Mode = ModeIds.Agent;
+                session.Tokens.CurrentModeId = ModeIds.Agent;
+                if (session != _session && !session.IsRunning && session.ChatPath != null)
+                    SaveSession(session, session.Client);
+            }
+            RefreshModeSelector();   // The shown chat's selector, and its save if changed.
         }
 
         /// <summary>The History button blinks while a chat in the background waits for the user. UI thread.</summary>

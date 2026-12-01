@@ -37,6 +37,7 @@ namespace NyoCoder
             // Lives as long as the tool window, like the indexing status subscription.
             ConfigHandler.Saved += () => EditorService.BeginInvokeOnUIThread(() =>
             {
+                OnOptionsSaved();
                 if (HistoryPanel.Visibility == Visibility.Visible)
                     RefreshHistory();
             }, Dispatcher);
@@ -170,7 +171,7 @@ namespace NyoCoder
                 if (title == null)
                     return;
 
-                EditorService.BeginInvokeOnUIThread(() => ApplyModelTitle(session, llmClient, path, title), Dispatcher);
+                EditorService.BeginInvokeOnUIThread(() => ApplyModelTitle(session, path, title), Dispatcher);
             });
             thread.IsBackground = true;
             thread.Name = "NyoCoder chat title";
@@ -178,10 +179,10 @@ namespace NyoCoder
         }
 
         // UI thread. Turns start on the UI thread, so a run can't begin during the save.
-        private void ApplyModelTitle(ChatSession session, LLMClient llmClient, string path, string title)
+        private void ApplyModelTitle(ChatSession session, string path, string title)
         {
-            if (session.ChatPath != path || session.Client != llmClient)
-                return; // left the chat
+            if (session.ChatPath != path || !_sessions.Contains(session))
+                return; // closed, or not this chat's file any more
 
             session.Title = title;
             if (session.IsRunning)
@@ -193,7 +194,7 @@ namespace NyoCoder
             }
             try
             {
-                SaveSession(session, llmClient);
+                SaveSession(session, session.Client);
             }
             catch (Exception)
             {
@@ -280,6 +281,9 @@ namespace NyoCoder
                     UpdateInputControls();
                 else if (!session.DiscardTurn && _sessions.Contains(session))
                     session.HasUnseenReply = true;
+                // Options saved mid-run reach the chat now.
+                if (session.ReloadPending)
+                    ReloadClient(session);
                 OnSessionStateChanged(session);
 
                 // Results that finished after the turn's last look at them.
@@ -322,6 +326,7 @@ namespace NyoCoder
             ReplayConversation(session, chat.Messages);
             session.Tokens.ResetCharacterCount(client.GetConversationCharacterCount(client.Conversation));
             SwitchTo(session);
+            EnforceSessionLimit();
         }
 
         /// <summary>

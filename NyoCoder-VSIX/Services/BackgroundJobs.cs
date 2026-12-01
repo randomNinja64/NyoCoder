@@ -192,6 +192,12 @@ namespace NyoCoder
                 handler();
         }
 
+        /// <summary>True while a job is running.</summary>
+        public bool HasRunning
+        {
+            get { lock (_sync) return _running.Count > 0; }
+        }
+
         /// <summary>True when a result is waiting to be delivered.</summary>
         public bool HasFinished
         {

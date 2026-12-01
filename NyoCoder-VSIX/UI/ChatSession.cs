@@ -96,10 +96,59 @@ namespace NyoCoder
         /// <summary>A reply finished while another chat was shown; cleared when this one is.</summary>
         public bool HasUnseenReply { get; set; }
 
+        /// <summary>When the chat was last shown: past the open-chat limit, the least recent idle one is closed first.</summary>
+        public DateTime LastShown { get; set; }
+
+        /// <summary>Options were saved while the chat was busy: its client is remade from them once the run is over.</summary>
+        public bool ReloadPending { get; set; }
+
+        /// <summary>Waiting for the user: an approval, a question or a plan review.</summary>
+        public bool IsWaiting
+        {
+            get { return InteractionManager != null && InteractionManager.HasPrompt; }
+        }
+
+        /// <summary>
+        /// Replying, waiting for the user, or with background jobs running or results not yet
+        /// taken: not closed for the open-chat limit.
+        /// </summary>
+        public bool IsBusy
+        {
+            get { return IsRunning || IsWaiting || _context.Jobs.HasRunning || _context.Jobs.HasFinished; }
+        }
+
         // ── The saved file ────────────────────────────────────────────
 
-        /// <summary>The file the chat saves to, or null for a new chat that hasn't been saved yet.</summary>
-        public string ChatPath { get; set; }
+        private string _chatPath;
+        private IDisposable _claim;
+
+        /// <summary>
+        /// The file the chat saves to, or null for a new chat that hasn't been saved yet.
+        /// Claimed while it is this open chat's, so pruning leaves it alone (see ChatHistory.Claim).
+        /// </summary>
+        public string ChatPath
+        {
+            get { return _chatPath; }
+            set
+            {
+                if (string.Equals(_chatPath, value, StringComparison.OrdinalIgnoreCase))
+                    return;
+                ReleaseClaim();
+                _chatPath = value;
+                if (value != null)
+                {
+                    try { _claim = ChatHistory.Claim(value); }
+                    catch (Exception) { }   // Unclaimed only risks pruning: never fatal.
+                }
+            }
+        }
+
+        private void ReleaseClaim()
+        {
+            if (_claim != null)
+                _claim.Dispose();
+            _claim = null;
+        }
 
         public string Title { get; set; }
 
@@ -259,6 +308,7 @@ namespace NyoCoder
             if (InteractionManager != null)
                 InteractionManager.CancelPending();
             _context.Jobs.Dispose();
+            ReleaseClaim();
         }
     }
 }

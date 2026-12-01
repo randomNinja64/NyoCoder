@@ -7,7 +7,7 @@ namespace NyoCoder
     {
         private void OnModesChanged()
         {
-            EditorService.BeginInvokeOnUIThread(RefreshModeSelector, Dispatcher);
+            EditorService.BeginInvokeOnUIThread(OnModesEdited, Dispatcher);
         }
 
         private void ModeSelector_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)

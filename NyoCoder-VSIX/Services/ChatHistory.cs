@@ -6,6 +6,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -132,20 +133,59 @@ namespace NyoCoder
             return null;
         }
 
-        /// <summary>A file name from the start time, e.g. 20261123-221530.json.</summary>
+        /// <summary>
+        /// A file name from the start time, e.g. 20261123-221530.json, reserved by creating
+        /// the file empty: two chats saving for the first time in the same second (in this
+        /// Visual Studio or another) get different names. The first save fills it at once.
+        /// </summary>
         public static string NewSessionPath(string workspace)
         {
             string directory = DirectoryFor(workspace);
+            Directory.CreateDirectory(directory);
             string stem = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-            string path = Path.Combine(directory, stem + ".json");
-            for (int n = 2; File.Exists(path); n++)
-                path = Path.Combine(directory, stem + "-" + n.ToString(CultureInfo.InvariantCulture) + ".json");
-            return path;
+            for (int n = 1; ; n++)
+            {
+                string name = n == 1 ? stem : stem + "-" + n.ToString(CultureInfo.InvariantCulture);
+                string path = Path.Combine(directory, name + ".json");
+                try
+                {
+                    using (new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                        return path;
+                }
+                catch (IOException)
+                {
+                    if (!File.Exists(path))
+                        throw;   // Not a name clash: the folder can't be written.
+                }
+            }
+        }
+
+        /// <summary>
+        /// Marks the chat at <paramref name="path"/> open until disposed, so pruning (in this
+        /// Visual Studio or another) leaves its file alone.
+        /// </summary>
+        public static IDisposable Claim(string path)
+        {
+            return new Mutex(false, ClaimName(path));
+        }
+
+        // An open chat's claim exists while any Visual Studio holds it.
+        private static bool IsClaimed(string path)
+        {
+            bool createdNew;
+            using (Mutex probe = new Mutex(false, ClaimName(path), out createdNew))
+                return !createdNew;
+        }
+
+        private static string ClaimName(string path)
+        {
+            return @"Local\NyoCoder.Chat." + CodebaseIndex.HashMd5Hex(Normalize(path).ToLowerInvariant(), true);
         }
 
         /// <summary>
         /// Deletes the oldest chats in <paramref name="currentPath"/>'s folder beyond
-        /// <paramref name="keep"/>, never the current one: the limit is per workspace.
+        /// <paramref name="keep"/>, never the current one or another open chat (see
+        /// <see cref="Claim"/>): the limit is per workspace.
         /// </summary>
         public static void Prune(int keep, string currentPath)
         {
@@ -165,6 +205,8 @@ namespace NyoCoder
                     kept++;
                     continue;
                 }
+                if (IsClaimed(session.FullName))
+                    continue;   // Open in a chat: its next save would only write it back.
                 try { session.Delete(); }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }

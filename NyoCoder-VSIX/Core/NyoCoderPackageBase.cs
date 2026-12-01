@@ -53,6 +53,21 @@ namespace NyoCoder
             }
         }
 
+#if !NET35 // A VS package can stop Visual Studio closing. NyoCoder-Legacy is an add-in, told only that it is.
+        /// <summary>
+        /// Visual Studio is closing: while a chat is replying or waiting for the user, the
+        /// user is asked first (unfinished replies are lost).
+        /// </summary>
+        protected override int QueryClose(out bool canClose)
+        {
+            canClose = true;
+            NyoCoderControl control = ToolWindowControl;
+            if (control != null)
+                canClose = control.ConfirmClose();
+            return Microsoft.VisualStudio.VSConstants.S_OK;
+        }
+#endif
+
         protected NyoCoderPackageBase()
         {
             Trace.WriteLine(string.Format(CultureInfo.CurrentCulture, "Entering constructor for: {0}", this.ToString()));

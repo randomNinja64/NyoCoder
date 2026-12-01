@@ -161,6 +161,19 @@ namespace NyoCoder
             if (string.IsNullOrEmpty(_selectedModeId) || ModeRegistry.IsBuiltInId(_selectedModeId))
                 return;
 
+            // Not from under a chat that is replying in it, or waiting for the user.
+            NyoCoderPackageBase package = NyoCoderPackageBase.Instance;
+            NyoCoderControl control = package != null ? package.ToolWindowControl : null;
+            if (control != null && control.IsModeBusy(_selectedModeId))
+            {
+                ModeDefinition busy = _customModes.Find(m => string.Equals(m.Id, _selectedModeId, StringComparison.OrdinalIgnoreCase));
+                string name = busy != null ? busy.DisplayName : _selectedModeId;
+                System.Windows.Forms.MessageBox.Show(
+                    "\"" + name + "\" is in use. Please wait for generation using this mode to complete before deleting it.",
+                    "Error", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Error);
+                return;
+            }
+
             CommitEditorToSelection();
             _customModes.RemoveAll(m => string.Equals(m.Id, _selectedModeId, StringComparison.OrdinalIgnoreCase));
             _selectedModeId = null;

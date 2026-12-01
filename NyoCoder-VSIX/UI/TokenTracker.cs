@@ -6,16 +6,18 @@ using System.Windows.Threading;
 namespace NyoCoder
 {
     /// <summary>
-    /// Owns main and step-level character counts and keeps two TextBlock status
-    /// labels in sync. All public methods are safe to call from any thread;
-    /// UI updates are dispatched internally.
+    /// Owns one chat's main and step-level character counts, and keeps the status bar's
+    /// labels in sync while attached to them (<see cref="Attach"/>: the chat is shown).
+    /// All public methods are safe to call from any thread; UI updates are dispatched internally.
     /// </summary>
     internal class TokenTracker
     {
-        private readonly TextBlock _tokenStatusText;
-        private readonly TextBlock _stepTokenStatusText;
-        private readonly UIElement _subagentStatusRow;
         private readonly Dispatcher _dispatcher;
+
+        // The status bar's labels while this chat is shown; null otherwise.
+        private TextBlock _tokenStatusText;
+        private TextBlock _stepTokenStatusText;
+        private UIElement _subagentStatusRow;
 
         private int _totalCharacterCount;
         private int _stepCharacterCount;
@@ -25,12 +27,29 @@ namespace NyoCoder
         public int TotalCharacterCount { get { return _totalCharacterCount; } }
         public string CurrentModeId { get; set; }
 
-        public TokenTracker(TextBlock tokenStatusText, TextBlock stepTokenStatusText, UIElement subagentStatusRow, Dispatcher dispatcher)
+        public TokenTracker(Dispatcher dispatcher)
+        {
+            _dispatcher = dispatcher;
+        }
+
+        /// <summary>Shows this chat's counts in the status bar from now on. UI thread.</summary>
+        public void Attach(TextBlock tokenStatusText, TextBlock stepTokenStatusText, UIElement subagentStatusRow)
         {
             _tokenStatusText = tokenStatusText;
             _stepTokenStatusText = stepTokenStatusText;
             _subagentStatusRow = subagentStatusRow;
-            _dispatcher = dispatcher;
+            RefreshTokenDisplay(_totalCharacterCount, "Tokens", _tokenStatusText);
+            if (_isTrackingStepTokens)
+                RefreshTokenDisplay(_stepCharacterCount, "Step Tokens", _stepTokenStatusText);
+            ShowStepRow(_isTrackingStepTokens);
+        }
+
+        /// <summary>Stops updating the status bar: another chat is shown. UI thread.</summary>
+        public void Detach()
+        {
+            _tokenStatusText = null;
+            _stepTokenStatusText = null;
+            _subagentStatusRow = null;
         }
 
         // ── Main counter ───────────────────────────────────────────────
@@ -111,7 +130,7 @@ namespace NyoCoder
             _stepCharacterCount = 0;
             _isStreamingThinking = false;
             RefreshTokenDisplay(_totalCharacterCount, "Tokens", _tokenStatusText);
-            _subagentStatusRow.Visibility = Visibility.Collapsed;
+            ShowStepRow(false);
         }
 
         // ── Step execution lifecycle ───────────────────────────────────
@@ -127,7 +146,7 @@ namespace NyoCoder
                 _isTrackingStepTokens = true;
                 _totalCharacterCount = prePlanCharCount;
                 RefreshTokenDisplay(_totalCharacterCount, "Tokens", _tokenStatusText);
-                _subagentStatusRow.Visibility = Visibility.Visible;
+                ShowStepRow(true);
             }, _dispatcher);
         }
 
@@ -169,14 +188,23 @@ namespace NyoCoder
                 _stepCharacterCount = 0;
                 _totalCharacterCount = finalMainCharCount;
                 RefreshTokenDisplay(_totalCharacterCount, "Tokens", _tokenStatusText);
-                _subagentStatusRow.Visibility = Visibility.Collapsed;
+                ShowStepRow(false);
             }, _dispatcher);
         }
 
         // ── Display helpers (must be called on UI thread) ──────────────
 
+        private void ShowStepRow(bool visible)
+        {
+            if (_subagentStatusRow != null)
+                _subagentStatusRow.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void RefreshTokenDisplay(int characterCount, string label, TextBlock target)
         {
+            if (target == null)
+                return;
+
             int approximateTokens = ContextEngine.ApproximateTokens(characterCount, CurrentModeId ?? ModeIds.Agent);
             int? contextWindowSize = ConfigHandler.ContextWindowSize;
 

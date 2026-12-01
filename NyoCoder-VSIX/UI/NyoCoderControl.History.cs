@@ -21,25 +21,10 @@ namespace NyoCoder
         private readonly ObservableCollection<ChatHistoryEntry> _historyEntries =
             new ObservableCollection<ChatHistoryEntry>();
 
-        // The file the chat saves to, or null for a new chat that hasn't been saved yet.
-        private string _sessionPath;
-        private string _sessionTitle;
-        private string _sessionWorkspace;
-
-        // The mode last saved, so a mode change saves only when it differs.
-        private string _sessionMode;
-
-        // Set when the user leaves a chat while a reply is generating: the stopped turn
-        // isn't saved, and _afterRun (the switch) runs once the run is over.
-        private volatile bool _discardTurn;
-        private Action _afterRun;
-
         private const string HistoryIconResource = "NyoCoder.History.png";
 
         private void InitializeHistory()
         {
-            _dispatcher.TurnEnding = OnTurnEnding;
-            _dispatcher.RunFinished = OnRunFinished;
             HistoryList.ItemsSource = _historyEntries;
             LoadHistoryIcon();
 
@@ -118,42 +103,34 @@ namespace NyoCoder
 
         // ── Saving ─────────────────────────────────────────────────────
 
-        private void ResetSession()
-        {
-            _sessionPath = null;
-            _sessionTitle = null;
-            _sessionWorkspace = null;
-            _sessionMode = null;
-        }
-
         /// <summary>
         /// The first message names the chat until the model's title replaces it.
         /// </summary>
-        private void NameChatFrom(string typedMessage)
+        private static void NameChatFrom(ChatSession session, string typedMessage)
         {
-            if (_sessionTitle == null)
-                _sessionTitle = ChatHistory.MakeTitle(typedMessage);
+            if (session.Title == null)
+                session.Title = ChatHistory.MakeTitle(typedMessage);
         }
 
         // On the conversation thread, after every turn: finished, stopped or failed.
-        private void OnTurnEnding(LLMClient llmClient, string typedMessage, bool isNewSession)
+        private void OnTurnEnding(ChatSession session, LLMClient llmClient, string typedMessage, bool isNewSession)
         {
-            if (_discardTurn || !IsHistoryEnabled())
+            if (session.DiscardTurn || !IsHistoryEnabled())
                 return;
 
             // Titles name saved chats, so only with history on; and not if stopped.
             // The reply is read here, on the conversation thread that owns the list.
             string firstReply = null;
-            if (isNewSession && !StopRequested && ConfigHandler.GetChatTitlesByModel())
+            if (isNewSession && !session.Context.Stop.Requested && ConfigHandler.GetChatTitlesByModel())
                 firstReply = LatestAssistantReply(llmClient);
 
             EditorService.InvokeOnUIThread(() =>
             {
-                if (_discardTurn)
+                if (session.DiscardTurn)
                     return;
-                SaveSession(llmClient);
+                SaveSession(session, llmClient);
                 if (firstReply != null)
-                    StartTitleGeneration(llmClient, typedMessage, firstReply);
+                    StartTitleGeneration(session, llmClient, typedMessage, firstReply);
             }, Dispatcher);
         }
 
@@ -168,18 +145,15 @@ namespace NyoCoder
             return null;
         }
 
-        // The chat whose model title arrived mid-run; OnRunFinished saves it.
-        private string _titleSavePendingPath;
-
         /// <summary>
         /// Asks the model for a title in the background, so the turn ends (and the input
         /// bar returns) without waiting for it. The chat is already saved under its
         /// first-message title; the model's title replaces it when it arrives, unless the
         /// user has left the chat. Any failure keeps the first-message title. UI thread.
         /// </summary>
-        private void StartTitleGeneration(LLMClient llmClient, string prompt, string reply)
+        private void StartTitleGeneration(ChatSession session, LLMClient llmClient, string prompt, string reply)
         {
-            string path = _sessionPath;
+            string path = session.ChatPath;
             if (path == null)
                 return;
 
@@ -197,7 +171,7 @@ namespace NyoCoder
                 if (title == null)
                     return;
 
-                EditorService.BeginInvokeOnUIThread(() => ApplyModelTitle(llmClient, path, title), Dispatcher);
+                EditorService.BeginInvokeOnUIThread(() => ApplyModelTitle(session, llmClient, path, title), Dispatcher);
             });
             thread.IsBackground = true;
             thread.Name = "NyoCoder chat title";
@@ -205,23 +179,22 @@ namespace NyoCoder
         }
 
         // UI thread. Turns start on the UI thread, so a run can't begin during the save.
-        private void ApplyModelTitle(LLMClient llmClient, string path, string title)
+        private void ApplyModelTitle(ChatSession session, LLMClient llmClient, string path, string title)
         {
-            NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-            if (package == null || _sessionPath != path || package.LlmClient != llmClient)
+            if (session.ChatPath != path || session.Client != llmClient)
                 return; // left the chat
 
-            _sessionTitle = title;
-            if (IsAiRunning(package))
+            session.Title = title;
+            if (session.IsRunning)
             {
                 // A turn is running: its end-of-turn save takes the title, or, if it
                 // was already past that, OnRunFinished saves it.
-                _titleSavePendingPath = path;
+                session.TitleSavePendingPath = path;
                 return;
             }
             try
             {
-                SaveSession(llmClient);
+                SaveSession(session, llmClient);
             }
             catch (Exception)
             {
@@ -230,39 +203,39 @@ namespace NyoCoder
         }
 
         /// <summary>Writes the chat to its file, creating it on the first save. UI thread.</summary>
-        private void SaveSession(LLMClient llmClient)
+        private void SaveSession(ChatSession session, LLMClient llmClient)
         {
             int limit = ConfigHandler.GetChatHistoryLimit();
             if (limit <= 0 || llmClient == null || llmClient.Conversation == null || llmClient.Conversation.Count == 0)
                 return;
 
-            if (_sessionPath == null)
+            if (session.ChatPath == null)
             {
                 string workspace = ChatHistory.CurrentWorkspace();
                 if (workspace == null)
                     return;
-                _sessionWorkspace = workspace;
-                _sessionPath = ChatHistory.NewSessionPath(workspace);
+                session.Workspace = workspace;
+                session.ChatPath = ChatHistory.NewSessionPath(workspace);
             }
 
             ChatSessionData chat = new ChatSessionData
             {
-                Title = _sessionTitle,
-                Workspace = _sessionWorkspace,
+                Title = session.Title,
+                Workspace = session.Workspace,
                 Mode = SelectedModeId(),
                 Messages = new List<LLMClient.ChatMessage>(llmClient.Conversation)
             };
 
             try
             {
-                ChatHistory.Save(_sessionPath, chat);
-                _sessionMode = chat.Mode;
-                ChatHistory.Prune(limit, _sessionPath);
+                ChatHistory.Save(session.ChatPath, chat);
+                session.SavedMode = chat.Mode;
+                ChatHistory.Prune(limit, session.ChatPath);
             }
             catch (Exception ex)
             {
-                StartOutputBlock();
-                AppendLine("[Error auto-saving chat: " + ex.Message + "]");
+                session.StartOutputBlock();
+                session.AppendLine("[Error auto-saving chat: " + ex.Message + "]");
             }
 
             if (HistoryPanel.Visibility == Visibility.Visible)
@@ -273,23 +246,18 @@ namespace NyoCoder
         private void SaveModeChange()
         {
             // No selection: the list is being rebuilt (modes edited), and reselects next.
-            NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-            if (_sessionPath == null || package == null || IsAiRunning(package)
+            ChatSession session = _session;
+            if (session == null || session.ChatPath == null || session.IsRunning
                 || ModeSelector.SelectedItem == null
-                || string.Equals(SelectedModeId(), _sessionMode, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(SelectedModeId(), session.SavedMode, StringComparison.OrdinalIgnoreCase))
                 return;
-            SaveSession(package.LlmClient);
+            SaveSession(session, session.Client);
         }
 
         private string SelectedModeId()
         {
             string modeId = ModeSelector.SelectedValue as string;
             return string.IsNullOrEmpty(modeId) ? ModeIds.Agent : modeId;
-        }
-
-        private static bool IsAiRunning(NyoCoder_VSIXPackage package)
-        {
-            return Interlocked.CompareExchange(ref package._isAiRunning, 0, 0) != 0;
         }
 
         // ── Leaving a chat ─────────────────────────────────────────────
@@ -301,8 +269,8 @@ namespace NyoCoder
         /// </summary>
         private bool LeaveChat(Action then, bool ask)
         {
-            NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-            if (package == null || !IsAiRunning(package))
+            ChatSession session = _session;
+            if (!session.IsRunning)
             {
                 then();
                 return true;
@@ -317,53 +285,52 @@ namespace NyoCoder
                     return false;
             }
 
-            _discardTurn = true;
-            _afterRun = then;
-            StopRequested = true;
-            _interactionManager.CancelPending();
+            session.DiscardTurn = true;
+            session.AfterRun = then;
+            session.Context.Stop.Request();
+            session.InteractionManager.CancelPending();
             return true;
         }
 
         // On the conversation thread, once the run is over.
-        private void OnRunFinished()
+        private void OnRunFinished(ChatSession session)
         {
             EditorService.BeginInvokeOnUIThread(() =>
             {
-                Action then = _afterRun;
-                _afterRun = null;
+                Action then = session.AfterRun;
+                session.AfterRun = null;
 
                 // A model title that arrived mid-run, after its turn-end save. Not for a
                 // discarded turn: saving now would keep the turn the user left.
-                string titlePath = _titleSavePendingPath;
-                _titleSavePendingPath = null;
-                NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-                if (titlePath != null && !_discardTurn && titlePath == _sessionPath && package != null)
+                string titlePath = session.TitleSavePendingPath;
+                session.TitleSavePendingPath = null;
+                if (titlePath != null && !session.DiscardTurn && titlePath == session.ChatPath)
                 {
-                    try { SaveSession(package.LlmClient); }
+                    try { SaveSession(session, session.Client); }
                     catch (Exception) { }
                 }
 
-                _discardTurn = false;
+                session.DiscardTurn = false;
                 if (then != null)
                     then();
 
                 // Results that finished after the turn's last look at them.
-                StartBackgroundTurnIfReady();
+                StartBackgroundTurnIfReady(session);
             }, Dispatcher);
         }
 
         /// <summary>Starts an empty chat; the next message creates the client.</summary>
         private void StartNewChat()
         {
-            NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-            if (package == null || Interlocked.CompareExchange(ref package._isAiRunning, 1, 0) != 0)
+            ChatSession session = _session;
+            if (!session.Context.TryBeginRun())
                 return;
 
-            package.LlmClient = null;
+            session.Client = null;
             ClearOutput();
             InputBox.Clear();
-            _dispatcher.ClearSteerQueue();
-            Interlocked.Exchange(ref package._isAiRunning, 0);
+            session.MessageDispatcher.ClearSteerQueue();
+            session.Context.EndRun();
         }
 
         /// <summary>
@@ -377,12 +344,8 @@ namespace NyoCoder
                 if (HistoryPanel.Visibility == Visibility.Visible)
                     RefreshHistory();
 
-                NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-                if (package == null)
-                    return;
-                bool hasChat = IsAiRunning(package) || _sessionPath != null
-                    || (package.LlmClient != null && package.LlmClient.Conversation != null
-                        && package.LlmClient.Conversation.Count > 0);
+                ChatSession session = _session;
+                bool hasChat = session.IsRunning || session.ChatPath != null || session.HasConversation;
                 if (hasChat)
                     LeaveChat(StartNewChat, false);
             }, Dispatcher);
@@ -392,8 +355,8 @@ namespace NyoCoder
 
         private void LoadChat(string path)
         {
-            NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-            if (package == null || Interlocked.CompareExchange(ref package._isAiRunning, 1, 0) != 0)
+            ChatSession session = _session;
+            if (!session.Context.TryBeginRun())
                 return;
 
             try
@@ -413,29 +376,29 @@ namespace NyoCoder
                 if (client == null)
                     return;
                 client.Conversation = chat.Messages;
-                package.LlmClient = client;
+                session.Client = client;
 
                 ClearOutput();
                 InputBox.Clear();
-                _dispatcher.ClearSteerQueue();
-                _dispatcher.BeginSession();
+                session.MessageDispatcher.ClearSteerQueue();
+                session.MessageDispatcher.BeginSession();
 
-                ReplayConversation(chat.Messages);
-                _tokenTracker.ResetCharacterCount(client.GetConversationCharacterCount(client.Conversation));
+                ReplayConversation(session, chat.Messages);
+                session.Tokens.ResetCharacterCount(client.GetConversationCharacterCount(client.Conversation));
 
                 // Before the session fields are set, so selecting it doesn't save the chat.
                 string mode = HasMode(chat.Mode) ? chat.Mode : ModeIds.Agent;
                 SelectModeById(mode);
 
-                _sessionPath = path;
-                _sessionTitle = chat.Title;
-                _sessionWorkspace = chat.Workspace;
-                _sessionMode = SelectedModeId();
+                session.ChatPath = path;
+                session.Title = chat.Title;
+                session.Workspace = chat.Workspace;
+                session.SavedMode = SelectedModeId();
                 ScrollToBottom();
             }
             finally
             {
-                Interlocked.Exchange(ref package._isAiRunning, 0);
+                session.Context.EndRun();
             }
         }
 
@@ -444,7 +407,7 @@ namespace NyoCoder
         /// did when it ran under the current display settings. Thinking isn't kept, and a
         /// plan step shows as the label and result the conversation keeps for it.
         /// </summary>
-        private void ReplayConversation(List<LLMClient.ChatMessage> conversation)
+        private static void ReplayConversation(ChatSession session, List<LLMClient.ChatMessage> conversation)
         {
             bool hideToolArguments = ConfigHandler.GetToolCallDisplayMode() == ChatBlockDisplayMode.Hidden;
             bool hideToolOutput = ConfigHandler.GetToolOutputDisplayMode() == ChatBlockDisplayMode.Hidden;
@@ -456,7 +419,7 @@ namespace NyoCoder
                 if (message.Role == "user" && (message.Content ?? string.Empty).StartsWith(BackgroundJobs.ResultPrefix, StringComparison.Ordinal))
                 {
                     string results = message.Content;
-                    ReplayTurn(hideToolOutput
+                    session.AddCompletedTurn(hideToolOutput
                         ? "[tool output]\nExit Code: " + ReplayedExitCode(results) + "\n"
                         : "[tool output]\n" + results.TrimEnd() + "\n[/tool output]\n");
                     assistantLabel = true;
@@ -465,7 +428,7 @@ namespace NyoCoder
 
                 if (message.Role == "user")
                 {
-                    ReplayTurn("User: " + message.Content + (message.Image != null ? " [Image attached]" : ""));
+                    session.AddCompletedTurn("User: " + message.Content + (message.Image != null ? " [Image attached]" : ""));
                     assistantLabel = true;
                     continue;
                 }
@@ -473,7 +436,7 @@ namespace NyoCoder
                 if (message.Role == "tool")
                 {
                     string content = message.Content ?? string.Empty;
-                    ReplayTurn(hideToolOutput
+                    session.AddCompletedTurn(hideToolOutput
                         ? "[tool output]\nExit Code: " + ReplayedExitCode(content) + "\n"
                         : "[tool output]\n" + content.TrimEnd() + "\n[/tool output]\n");
                     continue;
@@ -485,24 +448,17 @@ namespace NyoCoder
                 if (!TextNormalization.IsNullOrWhiteSpace(message.Content))
                     text += message.Content;
                 if (text.Length > 0)
-                    ReplayTurn(text);
+                    session.AddCompletedTurn(text);
 
                 if (message.ToolCalls == null)
                     continue;
                 foreach (ToolHandler.ToolCall call in message.ToolCalls)
                 {
-                    ReplayTurn("[tool call] " + call.Name + "\n"
+                    session.AddCompletedTurn("[tool call] " + call.Name + "\n"
                         + (hideToolArguments ? string.Empty : call.Arguments) + "[/tool call]\n");
                 }
             }
-            ApplyMarkdown();
-        }
-
-        private void ReplayTurn(string text)
-        {
-            ChatTurn turn = AddTurn();
-            turn.AppendText(text);
-            turn.Complete();
+            session.ApplyMarkdown();
         }
 
         // Tool results start with ToolHandler.FormatCommandResult's "Exit Code: N" line.
@@ -589,7 +545,7 @@ namespace NyoCoder
 
         private bool IsCurrentChat(ChatHistoryEntry entry)
         {
-            return string.Equals(entry.Path, _sessionPath, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(entry.Path, _session.ChatPath, StringComparison.OrdinalIgnoreCase);
         }
 
         private void HistoryItem_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)

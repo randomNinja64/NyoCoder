@@ -1,4 +1,5 @@
 using Newtonsoft.Json.Linq;
+using System;
 using System.Collections.Generic;
 
 namespace NyoCoder
@@ -13,10 +14,9 @@ namespace NyoCoder
         {
             exitCode = 0;
 
-            NyoCoderControl control = null;
-            try { control = NyoCoder_VSIXPackage.Instance != null ? NyoCoder_VSIXPackage.Instance.ToolWindowControl : null; } catch { }
-
-            if (control == null)
+            ChatContext chat = ChatContext.Current;
+            Func<string, string[], string> ask = chat != null ? chat.QuestionHandler : null;
+            if (ask == null)
             {
                 exitCode = 1;
                 return "Error: NyoCoder tool window unavailable; cannot prompt the user.";
@@ -35,7 +35,7 @@ namespace NyoCoder
                 }
             }
 
-            string answer = control.RequestUserQuestion(question, options.ToArray());
+            string answer = ask(question, options.ToArray());
             if (string.IsNullOrEmpty(answer))
             {
                 exitCode = 1;

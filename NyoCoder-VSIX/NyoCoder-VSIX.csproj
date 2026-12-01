@@ -245,6 +245,7 @@
     <Compile Include="UI\WebSearchOptionsPageHost.cs">
       <SubType>UserControl</SubType>
     </Compile>
+    <Compile Include="UI\ChatSession.cs" />
     <Compile Include="UI\ChatTurn.cs" />
     <Compile Include="UI\ChatTurn.Blocks.cs" />
     <Compile Include="UI\ChatTurn.Tags.cs" />

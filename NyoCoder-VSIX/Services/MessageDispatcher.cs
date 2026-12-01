@@ -75,6 +75,7 @@ namespace NyoCoder
             _dispatcher = dispatcher;
             _chat = chat;
             _chat.ApprovalHandler = _interactionManager.RequestToolApproval;
+            _chat.QuestionHandler = _interactionManager.RequestUserQuestion;
             _chat.Planner.StepsChanged += _onStepsChanged;
         }
 
@@ -172,8 +173,7 @@ namespace NyoCoder
             string attachedImage,
             LLMClient llmClient,
             string modeId,
-            bool isNewSession,
-            NyoCoder_VSIXPackage package)
+            bool isNewSession)
         {
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -267,7 +267,7 @@ namespace NyoCoder
                 finally
                 {
                     chatScope.Dispose();
-                    Interlocked.Exchange(ref package._isAiRunning, 0);
+                    _chat.EndRun();
                     Action finished = RunFinished;
                     if (finished != null)
                         finished();
@@ -277,9 +277,9 @@ namespace NyoCoder
 
         /// <summary>
         /// Queues a turn, on a background thread, for background jobs' results that finished
-        /// while the chat was idle; the caller has marked the AI as running. Returns immediately.
+        /// while the chat was idle; the caller has marked the chat running. Returns immediately.
         /// </summary>
-        internal void RunBackgroundResults(LLMClient llmClient, string modeId, NyoCoder_VSIXPackage package)
+        internal void RunBackgroundResults(LLMClient llmClient, string modeId)
         {
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -307,7 +307,7 @@ namespace NyoCoder
                     _showInputBar();
                     _scrollToBottom();
                     chatScope.Dispose();
-                    Interlocked.Exchange(ref package._isAiRunning, 0);
+                    _chat.EndRun();
                     Action finished = RunFinished;
                     if (finished != null)
                         finished();

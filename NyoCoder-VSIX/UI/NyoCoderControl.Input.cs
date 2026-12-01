@@ -9,15 +9,6 @@ namespace NyoCoder
     public partial class NyoCoderControl
     {
         /// <summary>
-        /// Prompts the user with a question and preset options.
-        /// Delegates to the InteractionManager.
-        /// </summary>
-        public string RequestUserQuestion(string question, string[] options)
-        {
-            return _interactionManager.RequestUserQuestion(question, options);
-        }
-
-        /// <summary>
         /// Shows the input bar in idle mode (Send) after generation completes.
         /// </summary>
         public void ShowInputBar()
@@ -43,7 +34,7 @@ namespace NyoCoder
 
                 if (!generating)
                 {
-                    _dispatcher.ClearSteerQueue();
+                    _session.MessageDispatcher.ClearSteerQueue();
                 }
 
                 InputBox.Focus();
@@ -64,32 +55,57 @@ namespace NyoCoder
         /// </summary>
         private void NewChatButton_Click(object sender, RoutedEventArgs e)
         {
-            NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-            if (package == null) return;
+            ChatSession session = _session;
 
             // Stop button while a generation is running
-            if (Interlocked.CompareExchange(ref package._isAiRunning, 0, 0) != 0)
+            if (session.IsRunning)
             {
-                StopRequested = true;
+                session.Context.Stop.Request();
                 return;
             }
 
-            if (Interlocked.CompareExchange(ref package._isAiRunning, 1, 0) != 0)
+            if (!session.Context.TryBeginRun())
                 return;
 
             LLMClient newClient = LLMClient.CreateFromConfig();
             if (newClient == null)
             {
-                Interlocked.Exchange(ref package._isAiRunning, 0);
+                session.Context.EndRun();
                 return;
             }
 
-            package.LlmClient = newClient;
+            session.Client = newClient;
             ClearOutput();
             InputBox.Clear();
-            _dispatcher.ClearSteerQueue();
+            session.MessageDispatcher.ClearSteerQueue();
             ShowInputBar();
-            Interlocked.Exchange(ref package._isAiRunning, 0);
+            session.Context.EndRun();
+        }
+
+        /// <summary>True while the shown chat is generating a reply (or loading).</summary>
+        public bool IsChatRunning
+        {
+            get { return _session.IsRunning; }
+        }
+
+        /// <summary>
+        /// The Ask NyoCoder command: a fresh, empty chat with the input bar ready. Does nothing
+        /// while a reply is generating. UI thread.
+        /// </summary>
+        public void StartFreshChat()
+        {
+            ChatSession session = _session;
+            if (!session.Context.TryBeginRun())
+                return;
+
+            LLMClient newClient = LLMClient.CreateFromConfig();
+            if (newClient != null)
+            {
+                session.Client = newClient;
+                ClearOutput();
+                ShowInputBar();
+            }
+            session.Context.EndRun();
         }
 
         /// <summary>
@@ -111,7 +127,7 @@ namespace NyoCoder
                     
                     // Read the image file and convert to base64
                     byte[] imageBytes = File.ReadAllBytes(imagePath);
-                    _attachedImageBase64 = Convert.ToBase64String(imageBytes);
+                    _session.AttachedImage = Convert.ToBase64String(imageBytes);
                     
                     // Update tooltip to show image is attached
                     AttachImageButton.ToolTip = "Image attached: " + Path.GetFileName(imagePath);
@@ -140,7 +156,7 @@ namespace NyoCoder
         private void AttachImageButton_Unchecked(object sender, RoutedEventArgs e)
         {
             // Clear the attached image
-            _attachedImageBase64 = null;
+            _session.AttachedImage = null;
             AttachImageButton.ToolTip = null;
         }
 
@@ -168,10 +184,9 @@ namespace NyoCoder
             if (TextNormalization.IsNullOrWhiteSpace(message))
                 return;
 
-            NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-            if (package != null && Interlocked.CompareExchange(ref package._isAiRunning, 0, 0) != 0)
+            if (_session.IsRunning)
             {
-                _dispatcher.QueueSteer(message);
+                _session.MessageDispatcher.QueueSteer(message);
                 InputBox.Clear();
                 return;
             }
@@ -184,20 +199,16 @@ namespace NyoCoder
         /// a turn of its own. While a turn runs it takes them itself; results that arrive as it
         /// ends start one here once it's over (OnRunFinished). UI thread.
         /// </summary>
-        private void StartBackgroundTurnIfReady()
+        private void StartBackgroundTurnIfReady(ChatSession session)
         {
-            NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-            if (package == null || !_chat.Jobs.HasFinished || _afterRun != null)
+            if (!session.Context.Jobs.HasFinished || session.AfterRun != null || !session.HasConversation)
                 return;
-            LLMClient llmClient = package.LlmClient;
-            if (llmClient == null || llmClient.Conversation == null || llmClient.Conversation.Count == 0)
-                return;
-            if (Interlocked.CompareExchange(ref package._isAiRunning, 1, 0) != 0)
+            if (!session.Context.TryBeginRun())
                 return;
 
             SetInputBarGenerationMode(true);
-            StopRequested = false;
-            _dispatcher.RunBackgroundResults(llmClient, SelectedModeId(), package);
+            session.Context.Stop.Reset();
+            session.MessageDispatcher.RunBackgroundResults(session.Client, SelectedModeId());
         }
 
         /// <summary>
@@ -210,19 +221,19 @@ namespace NyoCoder
             if (string.IsNullOrEmpty(modeId))
                 modeId = ModeIds.Agent;
 
-            // Get package instance and LLM client
+            ChatSession session = _session;
             NyoCoder_VSIXPackage package = NyoCoder_VSIXPackage.Instance;
-            LLMClient llmClient = package != null ? package.LlmClient : null;
+            LLMClient llmClient = session.Client;
 
             // Determine if this is a new session (no client or empty conversation)
-            bool isNewSession = llmClient == null || llmClient.Conversation == null || llmClient.Conversation.Count == 0;
+            bool isNewSession = !session.HasConversation;
 
             // Check if an AI request is already running
-            if (Interlocked.CompareExchange(ref package._isAiRunning, 1, 0) != 0)
+            if (!session.Context.TryBeginRun())
                 return;
 
             // Get attached image before clearing
-            string attachedImage = _attachedImageBase64;
+            string attachedImage = session.AttachedImage;
 
             // Clear attached image and reset button (setting IsChecked=false fires AttachImageButton_Unchecked)
             AttachImageButton.IsChecked = false;
@@ -235,31 +246,31 @@ namespace NyoCoder
                 LLMClient newClient = LLMClient.CreateFromConfig();
                 if (newClient == null)
                 {
-                    Interlocked.Exchange(ref package._isAiRunning, 0);
+                    session.Context.EndRun();
                     ShowInputBar();
                     return;
                 }
 
                 llmClient = newClient;
-                package.LlmClient = llmClient;
+                session.Client = llmClient;
                 ClearOutput();
             }
-            NameChatFrom(message);
+            NameChatFrom(session, message);
 
             string userMessageDisplay = message;
             if (!string.IsNullOrEmpty(attachedImage))
                 userMessageDisplay += " [Image attached]";
 
-            StartOutputBlock();
-            AppendLine("User: " + userMessageDisplay);
+            session.StartOutputBlock();
+            session.AppendLine("User: " + userMessageDisplay);
 
-            StopRequested = false;
+            session.Context.Stop.Reset();
 
             // Save all open files
-            try { package.SaveAllOpenFiles(); } catch { }
+            try { if (package != null) package.SaveAllOpenFiles(); } catch { }
 
-            var builtMessage = _dispatcher.BuildUserMessage(message, isNewSession);
-            _dispatcher.RunConversation(builtMessage, attachedImage, llmClient, modeId, isNewSession, package);
+            var builtMessage = session.MessageDispatcher.BuildUserMessage(message, isNewSession);
+            session.MessageDispatcher.RunConversation(builtMessage, attachedImage, llmClient, modeId, isNewSession);
         }
 
     }

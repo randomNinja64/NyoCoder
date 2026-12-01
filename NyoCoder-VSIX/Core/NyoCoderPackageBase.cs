@@ -17,8 +17,6 @@ namespace NyoCoder
     public class NyoCoderPackageBase : Package
     {
         protected static NyoCoderPackageBase _instance;
-        internal int _isAiRunning = 0; // 0 = not running, 1 = running
-        public LLMClient LlmClient;
 
         // DTE event objects for indexing triggers (legacy default). Held in fields so they are
         // not garbage-collected (which would silently stop the events from firing).
@@ -356,7 +354,8 @@ namespace NyoCoder
 
         private void AskNyoCoderCallback(object sender, EventArgs e)
         {
-            if (Interlocked.CompareExchange(ref _isAiRunning, 1, 0) != 0)
+            NyoCoderControl existing = ToolWindowControl;
+            if (existing != null && existing.IsChatRunning)
             {
                 System.Windows.Forms.MessageBox.Show(
                     "An AI request is already in progress. Please wait for it to complete.",
@@ -372,7 +371,6 @@ namespace NyoCoder
             NyoCoderControl toolWindowControl = ToolWindowControl;
             if (toolWindowControl == null)
             {
-                Interlocked.Exchange(ref _isAiRunning, 0);
                 System.Windows.Forms.MessageBox.Show(
                     "Failed to access NyoCoder output window. Please try again.",
                     "NyoCoder",
@@ -381,17 +379,7 @@ namespace NyoCoder
                 return;
             }
 
-            LLMClient newClient = LLMClient.CreateFromConfig();
-            if (newClient == null)
-            {
-                Interlocked.Exchange(ref _isAiRunning, 0);
-                return;
-            }
-
-            LlmClient = newClient;
-            toolWindowControl.ClearOutput();
-            toolWindowControl.ShowInputBar();
-            Interlocked.Exchange(ref _isAiRunning, 0);
+            toolWindowControl.StartFreshChat();
         }
     }
 }

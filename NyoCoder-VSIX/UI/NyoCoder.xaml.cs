@@ -16,23 +16,9 @@ namespace NyoCoder
     /// </summary>
     public partial class NyoCoderControl : UserControl
     {
-        // Image attachment
-        private string _attachedImageBase64;
+        // The chat shown: its turns fill the list, its counts the status bar.
+        private ChatSession _session;
 
-        // Manages blocking approval / question prompts
-        private InteractionManager _interactionManager;
-
-        // Owns main + step character counts and status-bar labels
-        private TokenTracker _tokenTracker;
-
-        // Owns background conversation loop, plan execution, and plan review
-        private MessageDispatcher _dispatcher;
-
-        // The chat's Stop, background jobs, plan and approval prompt, as tools reach them
-        private readonly ChatContext _chat = new ChatContext();
-
-        private readonly ObservableCollection<ChatTurn> _chatTurns = new ObservableCollection<ChatTurn>();
-        private ChatTurn _currentTurn;
         private ScrollViewer _chatScrollViewer;
 
         private const string SteerInputTooltip =
@@ -50,35 +36,8 @@ namespace NyoCoder
 
             ChatTurn.ThinkingExpanderStyle = TryFindResource("ThinkingExpanderStyle") as Style;
 
-            ChatList.ItemsSource = _chatTurns;
-            ShowWelcomeTurn();
-
-            _interactionManager = new InteractionManager(
-                ButtonPanel,
-                AppendText,
-                ScrollToBottom,
-                hideInputBar: () => InputBar.Visibility = Visibility.Collapsed,
-                showInputBar: () => InputBar.Visibility = Visibility.Visible,
-                startBlock: StartOutputBlock);
-            _interactionManager.StopRequested += () => { StopRequested = true; };
-            _tokenTracker = new TokenTracker(TokenStatusText, StepTokenStatusText, SubagentStatusRow, Dispatcher);
-            _dispatcher = new MessageDispatcher(
-                AppendText,
-                StartOutputBlock,
-                AppendLine,
-                ApplyMarkdown,
-                () => StopRequested,
-                ResetCharacterCount,
-                AddToCharacterCount,
-                () => SetInputBarGenerationMode(false),
-                HideStepDisplay,
-                modeId => EditorService.InvokeOnUIThread(() => SelectModeById(modeId), Dispatcher),
-                () => EditorService.BeginInvokeOnUIThread(RefreshStepDisplay, Dispatcher),
-                ScrollToBottom,
-                _tokenTracker,
-                _interactionManager,
-                Dispatcher,
-                _chat);
+            ShowSession(CreateSession());
+            _session.AddCompletedTurn(WelcomeMessage);
 
             ModeSelector.DisplayMemberPath = "DisplayName";
             ModeSelector.SelectedValuePath = "Id";
@@ -94,7 +53,6 @@ namespace NyoCoder
             // on Unloaded (without a matching re-subscribe on the next Loaded) silently stops
             // the status bar from ever updating again.
             IndexingStatusReporter.StatusChanged += OnIndexingStatusChanged;
-            _chat.Jobs.ResultsReady += () => EditorService.BeginInvokeOnUIThread(StartBackgroundTurnIfReady, Dispatcher);
             this.Loaded += NyoCoderControl_Loaded;
             RefreshIndexingStatus();
         }
@@ -140,32 +98,63 @@ namespace NyoCoder
 
 
         /// <summary>
-        /// Resets the character count to a specific value (used after summarization).
+        /// A new chat, its prompts and conversation loop wired to this window. Its output
+        /// and prompts reach the window only while it's the chat shown.
         /// </summary>
-        public void ResetCharacterCount(int newCount = 0)
+        private ChatSession CreateSession()
         {
-            _tokenTracker.ResetCharacterCount(newCount);
-        }
+            ChatSession session = new ChatSession(Dispatcher, CreateTurn);
 
-        /// <summary>
-        /// Adds characters to the token counter without printing them.
-        /// </summary>
-        public void AddToCharacterCount(int delta)
-        {
-            _tokenTracker.AddToCharacterCount(delta);
-        }
+            InteractionManager interaction = new InteractionManager(
+                ButtonPanel,
+                session.AppendText,
+                ScrollToBottom,
+                hideInputBar: () => InputBar.Visibility = Visibility.Collapsed,
+                showInputBar: () => InputBar.Visibility = Visibility.Visible,
+                startBlock: session.StartOutputBlock);
+            // Setting Stop also aborts whatever the run is blocked on (see StopSignal).
+            interaction.StopRequested += session.Context.Stop.Request;
 
-        /// <summary>
-        /// Setting true also aborts whatever the run is blocked on (see <see cref="StopSignal"/>).
-        /// </summary>
-        public bool StopRequested
-        {
-            get { return _chat.Stop.Requested; }
-            set
+            MessageDispatcher dispatcher = new MessageDispatcher(
+                session.AppendText,
+                session.StartOutputBlock,
+                session.AppendLine,
+                session.ApplyMarkdown,
+                () => session.Context.Stop.Requested,
+                count => session.Tokens.ResetCharacterCount(count),
+                session.Tokens.AddToCharacterCount,
+                () => SetInputBarGenerationMode(false),
+                HideStepDisplay,
+                modeId => EditorService.InvokeOnUIThread(() => SelectModeById(modeId), Dispatcher),
+                () => EditorService.BeginInvokeOnUIThread(RefreshStepDisplay, Dispatcher),
+                ScrollToBottom,
+                session.Tokens,
+                interaction,
+                Dispatcher,
+                session.Context);
+            dispatcher.TurnEnding = (client, typed, isNew) => OnTurnEnding(session, client, typed, isNew);
+            dispatcher.RunFinished = () => OnRunFinished(session);
+
+            session.InteractionManager = interaction;
+            session.MessageDispatcher = dispatcher;
+            session.Context.Jobs.ResultsReady += () =>
+                EditorService.BeginInvokeOnUIThread(() => StartBackgroundTurnIfReady(session), Dispatcher);
+            session.OutputAppended += () =>
             {
-                if (value) _chat.Stop.Request();
-                else _chat.Stop.Reset();
-            }
+                if (session == _session)
+                    ScrollChatToEnd();
+            };
+            return session;
+        }
+
+        /// <summary>Shows <paramref name="session"/>: its turns in the list, its counts in the status bar. UI thread.</summary>
+        private void ShowSession(ChatSession session)
+        {
+            if (_session != null)
+                _session.Tokens.Detach();
+            _session = session;
+            ChatList.ItemsSource = session.Turns;
+            session.Tokens.Attach(TokenStatusText, StepTokenStatusText, SubagentStatusRow);
         }
 
     }

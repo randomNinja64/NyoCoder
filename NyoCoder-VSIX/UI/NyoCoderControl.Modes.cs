@@ -20,7 +20,7 @@ namespace NyoCoder
         {
             string preserveId = ModeSelector.SelectedValue as string;
             if (string.IsNullOrEmpty(preserveId))
-                preserveId = _tokenTracker.CurrentModeId ?? ModeIds.Agent;
+                preserveId = _session.Tokens.CurrentModeId ?? ModeIds.Agent;
 
             ModeSelector.ItemsSource = ModeRegistry.GetOrderedForDisplay();
             SelectModeById(preserveId);
@@ -54,8 +54,8 @@ namespace NyoCoder
             if (string.IsNullOrEmpty(modeId))
                 modeId = ModeIds.Agent;
 
-            _tokenTracker.CurrentModeId = modeId;
-            _tokenTracker.ResetCharacterCount(_tokenTracker.TotalCharacterCount);
+            _session.Tokens.CurrentModeId = modeId;
+            _session.Tokens.ResetCharacterCount(_session.Tokens.TotalCharacterCount);
         }
     }
 }

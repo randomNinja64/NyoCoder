@@ -115,26 +115,34 @@ Custom modes are listed below the built in modes in the "Mode" dropdown.
 
 ## Tools
 
+### Background Tool Calls
+
+**download_file**, **run_shell_command**, and backgroundable SimpleLLMChat-compatible tools can be run in the background if requested by the model. Responses from tools running in the background are sent to the model once the tool call is complete. Background tool calls are only enabled if the mode in use has a "Max concurrent background jobs" setting greater than 0.
+
+### Built-in Tools
+
 - **ask_user_question** - presents the user with a question and a set of answers, as well as a text box to provide a custom answer
-- **copy_file** - copies a file from one location to another
-- **delete_file** - deletes a file from the file system
 - **codebase_search** - finds code snippets relevant to a natural-language query (uses the configured indexing backend; falls back to grep_search when indexing is off or unavailable)
+- **copy_file** - copies a file from one location to another
+- **create_skill** - creates a new skill folder with `SKILL.md`
+- **delete_file** - deletes a file from the file system
+- **download_file** - downloads a file using cURL (Relies on curl.exe in the extension's directory, included with the release but not with source)
+- **edit_skill** - updates an existing skill's description and/or instructions
+- **edit_skill_file** - creates or overwrites a supporting file under a skill
 - **grep_search** - recursively searches for a regex pattern in files (Relies on grep.exe in the extension's directory, included with the release but not with source)
 - **list_directory** - lists all files and subdirectories in a directory
+- **manage_plan** - tracks progress on multi-step tasks; supports `read` (view plan) and `write` (write/overwrite plan)
 - **move_file** - moves or renames a file
 - **read_file** - reads the contents of a local file and returns it as a string
 - **read_website** - reads a webpage as Title/Description, body text (image alt+src kept), and a Links section with a configurable cap
-- **download_file** - downloads a file using cURL (Relies on curl.exe in the extension's directory, included with the release but not with source)
-- **run_shell_command** - executes a shell command on the host system and return its output
+- **remove_skill** - deletes a skill directory
+- **run_shell_command** - executes a shell command on the host system and returns its output
 - **run_web_search** - searches the web using SearXNG, with Firecrawl, DDG, and Wiby as fallbacks (Relies on curl.exe in the extension's directory, included with the release but not with source)
-- **manage_plan** - tracks progress on multi-step tasks; supports `read` (view plan) and `write` (write/overwrite plan)
 - **search_replace** - makes targeted changes to a file via a list of exact old_string/new_string edits
 - **view_skill** - loads a skill's `SKILL.md` (and optional linked files) from `%APPDATA%\NyoCoder\skills`
-- **create_skill** - creates a new skill folder with `SKILL.md`
-- **edit_skill** - updates an existing skill's description and/or instructions
-- **edit_skill_file** - creates or overwrites a supporting file under a skill
-- **remove_skill** - deletes a skill directory
 - **write_file** - writes content to a local file
+
+### Third-Party Tools
 
 In addition to the listed tools, SimpleLLMChat-compatible tools can be used by extracting them to %appdata%\NyoCoder\Tools.
 

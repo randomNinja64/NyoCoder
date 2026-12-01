@@ -190,7 +190,7 @@ namespace NyoCoder
                 }
                 _chatHidden = false;
                 ChatList.Opacity = 1;
-            }, Dispatcher, DispatcherPriority.ContextIdle);
+            }, Dispatcher, DispatcherPriority.Background);   // After layout and Loaded, but not held off by a chat streaming (as idle is).
         }
 
         /// <summary>

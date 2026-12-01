@@ -36,7 +36,7 @@ public partial class LLMClient
 
             msgObj["tool_calls"] = toolCallsArray;
         }
-        else if (msg.Image != null)
+        else if (msg.Image != null && !IsRole(msg, "tool"))
         {
             JArray contentArray = new JArray();
 
@@ -49,15 +49,7 @@ public partial class LLMClient
             }
 
             if (!string.IsNullOrEmpty(msg.Image))
-            {
-                JObject imgPart = new JObject();
-                imgPart["type"] = "image_url";
-                JObject imageUrl = new JObject();
-                string mime = string.IsNullOrEmpty(msg.ImageMime) ? "image/png" : msg.ImageMime;
-                imageUrl["url"] = "data:" + mime + ";base64," + msg.Image;
-                imgPart["image_url"] = imageUrl;
-                contentArray.Add(imgPart);
-            }
+                contentArray.Add(ImagePart(msg.Image, msg.ImageMime));
 
             if (contentArray.Count == 0)
             {
@@ -75,6 +67,47 @@ public partial class LLMClient
         }
 
         return msgObj;
+    }
+
+    private static JObject ImagePart(string base64, string mime)
+    {
+        JObject imageUrl = new JObject();
+        imageUrl["url"] = "data:" + (string.IsNullOrEmpty(mime) ? "image/png" : mime) + ";base64," + base64;
+        JObject imgPart = new JObject();
+        imgPart["type"] = "image_url";
+        imgPart["image_url"] = imageUrl;
+        return imgPart;
+    }
+
+    /// <summary>Puts tool result images, under a label, ahead of a user message's content.</summary>
+    private static JObject AddToolImages(JObject userMsg, JArray images)
+    {
+        JArray parts = userMsg["content"] as JArray;
+        if (parts == null)
+        {
+            JObject textPart = new JObject();
+            textPart["type"] = "text";
+            textPart["text"] = (string)userMsg["content"] ?? "";
+            parts = new JArray { textPart };
+        }
+
+        JObject label = new JObject();
+        label["type"] = "text";
+        label["text"] = "[Image(s) returned by the tool call(s) above]";
+        int at = 0;
+        parts.Insert(at++, label);
+        foreach (JToken image in images)
+            parts.Insert(at++, image);
+        userMsg["content"] = parts;
+        return userMsg;
+    }
+
+    private static JObject NewUserMessage()
+    {
+        JObject msg = new JObject();
+        msg["role"] = "user";
+        msg["content"] = new JArray();
+        return msg;
     }
 
     LLMCompletionResponse sendMessages(
@@ -110,13 +143,32 @@ public partial class LLMClient
         systemMsg["content"] = systemPrompt;
         messages.Add(systemMsg);
 
-        // Process all user messages in the conversation list
+        // Tool messages may only hold text (OpenAI's schema), so their images go to
+        // the user message after them, or to a new one when an assistant message
+        // or the end comes first.
         if (conversation != null)
         {
+            JArray toolImages = new JArray();
             foreach (var msg in conversation)
             {
-                messages.Add(BuildMessageObject(msg));
+                JObject msgObj = BuildMessageObject(msg);
+                if (IsRole(msg, "tool"))
+                {
+                    if (msg.Image != null)
+                        toolImages.Add(ImagePart(msg.Image, msg.ImageMime));
+                }
+                else if (toolImages.Count > 0)
+                {
+                    if (IsRole(msg, "user"))
+                        AddToolImages(msgObj, toolImages);
+                    else
+                        messages.Add(AddToolImages(NewUserMessage(), toolImages));
+                    toolImages = new JArray();
+                }
+                messages.Add(msgObj);
             }
+            if (toolImages.Count > 0)
+                messages.Add(AddToolImages(NewUserMessage(), toolImages));
         }
 
         payload["messages"] = messages;

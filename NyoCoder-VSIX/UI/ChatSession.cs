@@ -31,7 +31,7 @@ namespace NyoCoder
         {
             _dispatcher = dispatcher;
             _createTurn = createTurn;
-            _tokens = new TokenTracker(dispatcher);
+            _tokens = new TokenTracker(dispatcher, () => Client != null ? Client.SentOverheadChars : 0);
         }
 
         /// <summary>Its Stop, background jobs, plan and prompts, as tools reach them; and whether it's running.</summary>

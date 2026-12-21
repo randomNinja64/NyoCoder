@@ -1,11 +1,45 @@
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
+using System.Text;
 
 namespace NyoCoder
 {
 public partial class LLMClient
 {
+    // AGENTS.md, skills and injector output, taken once per chat to keep the prompt cache valid.
+    private string _contextSnapshot;
+    private string _contextSnapshotKey;
+
+    internal void ResetContextInjections()
+    {
+        _contextSnapshot = null;
+        _contextSnapshotKey = null;
+    }
+
+    private string GetContextInjections(string modeId)
+    {
+        List<string> enabledTools = ToolDefinitions.GetEnabledToolNames(modeId);
+
+        // A new tool set misses the cache anyway.
+        string key = string.Join("\n", enabledTools.ToArray());
+        if (_contextSnapshot == null || _contextSnapshotKey != key)
+        {
+            var sb = new StringBuilder();
+            string instructions = ProjectInstructions.Load();
+            if (instructions.Length > 0)
+                sb.Append("\n\n").Append(instructions);
+            if (SkillHandler.AnySkillToolEnabled(enabledTools))
+                sb.Append("\n\n").Append(SkillHandler.GetContext(enabledTools));
+            foreach (string injection in ExternalToolRegistry.GetContextInjections(enabledTools))
+                sb.Append("\n\n").Append(injection);
+            _contextSnapshot = sb.ToString();
+            _contextSnapshotKey = key;
+        }
+        return _contextSnapshot;
+    }
+
     private JObject BuildMessageObject(ChatMessage msg)
     {
         JObject msgObj = new JObject();
@@ -130,13 +164,7 @@ public partial class LLMClient
         // System message — includes mode-specific instructions and injected tool context
         string systemPrompt = ContextEngine.GetSystemPrompt(modeId);
         if (includeContextInjections)
-        {
-            List<string> enabledTools = ToolDefinitions.GetEnabledToolNames(modeId);
-            if (SkillHandler.AnySkillToolEnabled(enabledTools))
-                systemPrompt += "\n\n" + SkillHandler.GetContext(enabledTools);
-            foreach (string injection in ExternalToolRegistry.GetContextInjections(enabledTools))
-                systemPrompt += "\n\n" + injection;
-        }
+            systemPrompt += GetContextInjections(modeId);
 
         JObject systemMsg = new JObject();
         systemMsg["role"] = "system";
@@ -178,6 +206,9 @@ public partial class LLMClient
             // Add tools filtered by mode (Plan mode = read-only tools only)
             JArray toolsArray = ToolDefinitions.BuildToolsArray(modeId, _offerBackground);
             payload["tools"] = toolsArray;
+
+            if (includeContextInjections)   // Not title/summary requests.
+                SentOverheadChars = systemPrompt.Length + toolsArray.ToString(Formatting.None).Length;
         }
 
         payload["stream"] = true;

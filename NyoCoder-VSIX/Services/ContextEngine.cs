@@ -50,10 +50,12 @@ namespace NyoCoder
         /// Uses the standard approximation of 3 characters per token.
         /// </summary>
         /// <param name="characterCount">Character count excluding base overhead.</param>
+        /// <param name="sentOverheadChars">LLMClient.SentOverheadChars; 0 to estimate from the mode.</param>
         /// <returns>Approximate token count including base overhead.</returns>
-        public static int ApproximateTokens(int characterCount, string modeId = ModeIds.Agent)
+        public static int ApproximateTokens(int characterCount, string modeId = ModeIds.Agent, int sentOverheadChars = 0)
         {
-            int totalCharacters = characterCount + GetBaseCharacterOverhead(modeId);
+            int overhead = sentOverheadChars > 0 ? sentOverheadChars : GetBaseCharacterOverhead(modeId);
+            int totalCharacters = characterCount + overhead;
             return totalCharacters / CharsPerToken;
         }
 

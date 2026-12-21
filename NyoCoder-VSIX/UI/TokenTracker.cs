@@ -27,9 +27,12 @@ namespace NyoCoder
         public int TotalCharacterCount { get { return _totalCharacterCount; } }
         public string CurrentModeId { get; set; }
 
-        public TokenTracker(Dispatcher dispatcher)
+        private readonly Func<int> _sentOverheadChars;   // LLMClient.SentOverheadChars
+
+        public TokenTracker(Dispatcher dispatcher, Func<int> sentOverheadChars)
         {
             _dispatcher = dispatcher;
+            _sentOverheadChars = sentOverheadChars;
         }
 
         /// <summary>Shows this chat's counts in the status bar from now on. UI thread.</summary>
@@ -205,7 +208,7 @@ namespace NyoCoder
             if (target == null)
                 return;
 
-            int approximateTokens = ContextEngine.ApproximateTokens(characterCount, CurrentModeId ?? ModeIds.Agent);
+            int approximateTokens = ContextEngine.ApproximateTokens(characterCount, CurrentModeId ?? ModeIds.Agent, _sentOverheadChars());
             int? contextWindowSize = ConfigHandler.ContextWindowSize;
 
             string statusText;

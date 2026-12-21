@@ -83,6 +83,7 @@ public partial class LLMClient
             return;
         }
 
+        ResetContextInjections();   // The prefix changes anyway.
         if (keepPrompt)
             ReplaceWithSummaryKeepingPrompt(this.Conversation, promptIndex, keepFrom, summary);
         else
@@ -323,13 +324,13 @@ public partial class LLMClient
     }
 
     /// <summary>True when usage is at or under the tool-clearing target (false with no window size).</summary>
-    private static bool IsUnderClearTarget(int characterCount, string modeId)
+    private bool IsUnderClearTarget(int characterCount, string modeId)
     {
         int? contextWindowSize = ConfigHandler.ContextWindowSize;
         if (!contextWindowSize.HasValue || contextWindowSize.Value <= 0)
             return false;
 
-        return ContextEngine.ApproximateTokens(characterCount, modeId) <= contextWindowSize.Value * ClearToolOutputTarget;
+        return ContextEngine.ApproximateTokens(characterCount, modeId, SentOverheadChars) <= contextWindowSize.Value * ClearToolOutputTarget;
     }
 
     /// <summary>Index of the latest user message, or 0 when there is none.</summary>
@@ -374,13 +375,13 @@ public partial class LLMClient
     /// <param name="characterCount">Conversation character count; the mode's system prompt and tools are added.</param>
     /// <param name="modeId">The chat mode whose system prompt and tools are sent with the request.</param>
     /// <returns>True if summarization is needed, false otherwise.</returns>
-    private static bool ShouldSummarize(int characterCount, string modeId)
+    private bool ShouldSummarize(int characterCount, string modeId)
     {
         int? contextWindowSize = ConfigHandler.ContextWindowSize;
         if (!contextWindowSize.HasValue || contextWindowSize.Value <= 0)
             return false;
 
-        int approximateTokens = ContextEngine.ApproximateTokens(characterCount, modeId);
+        int approximateTokens = ContextEngine.ApproximateTokens(characterCount, modeId, SentOverheadChars);
         double usage = (double)approximateTokens / contextWindowSize.Value;
         
         return usage >= 0.90; // 90% threshold

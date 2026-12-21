@@ -19,6 +19,9 @@ public partial class LLMClient
     // Boolean flag that gets set when a file-modifying tool is executed
     public bool FilesModifiedThisTurn { get; private set; }
 
+    /// <summary>System prompt + tools as last sent, in characters; 0 before the first request.</summary>
+    internal int SentOverheadChars { get; set; }
+
     public LLMClient(string llmEndpoint, string key, string mdl)
     {
         this.llmEndpoint = (llmEndpoint ?? string.Empty).Trim().TrimEnd('/');

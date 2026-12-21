@@ -393,6 +393,7 @@ namespace NyoCoder
 
             LLMClient client = new LLMClient(server, ConfigHandler.GetApiKey() ?? string.Empty, ConfigHandler.GetModel() ?? string.Empty);
             client.Conversation = old.Conversation;
+            client.SentOverheadChars = old.SentOverheadChars;
             session.Client = client;
         }
 

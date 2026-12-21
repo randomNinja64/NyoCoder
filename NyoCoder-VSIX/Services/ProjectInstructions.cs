@@ -5,8 +5,8 @@ using System.IO;
 namespace NyoCoder
 {
     /// <summary>
-    /// AGENTS.md (else CLAUDE.md) from the solution folder, or the active document's folder,
-    /// up to the drive root. Outermost first, so the nearest file comes last.
+    /// AGENTS.md (else CLAUDE.md) from the start folder up to the drive root.
+    /// Outermost first, so the nearest file comes last.
     /// </summary>
     internal static class ProjectInstructions
     {
@@ -56,18 +56,30 @@ namespace NyoCoder
             }
         }
 
+        /// <summary>The active document's project folder, else the solution's, else the document's.</summary>
         private static string GetStartFolder()
         {
-            string key, root;
-            if (!CodebaseIndex.ResolveWorkspace(out key, out root))
+            string path = null;
+            EditorService.InvokeOnUIThread(() =>
+            {
+                try
+                {
+                    EnvDTE80.DTE2 dte = EditorService.GetDte();
+                    EnvDTE.Document doc = dte.ActiveDocument;
+                    if (doc != null && doc.ProjectItem != null && doc.ProjectItem.ContainingProject != null)
+                        path = doc.ProjectItem.ContainingProject.FullName;
+                    if (string.IsNullOrEmpty(path))
+                        path = dte.Solution.FullName;
+                    if (string.IsNullOrEmpty(path) && doc != null)
+                        path = doc.FullName;
+                }
+                catch { }
+            });
+            if (string.IsNullOrEmpty(path))
                 return null;
 
-            // key == root: no solution or document, just the current directory.
-            if (string.Equals(key, root, StringComparison.OrdinalIgnoreCase))
-                return null;
-
-            // Open Folder mode may give the folder itself.
-            string start = Path.GetFullPath(Directory.Exists(key) ? key : root);
+            // A folder for Open Folder mode and web site projects.
+            string start = Directory.Exists(path) ? path : Path.GetDirectoryName(path);
             return start.Length > 3 ? start.TrimEnd('\\', '/') : start;
         }
 

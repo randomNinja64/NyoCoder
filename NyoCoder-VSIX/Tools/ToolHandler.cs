@@ -261,6 +261,11 @@ public static class ToolHandler
                     }
 
                 default:
+                    if (McpTools.Tools.ContainsKey(call.Name) && ModeRegistry.IsToolEnabled(modeId, call.Name))
+                    {
+                        McpTools.Execute(call.Name, call.Arguments, out toolContent, out exitCode, out imageBase64, out imageMime);
+                        return true;
+                    }
                     // Fall through to external tool registry (SimpleLLMChat-compatible packages)
                     if (ExternalToolRegistry.HasTool(call.Name))
                     {
@@ -274,6 +279,7 @@ public static class ToolHandler
         }
         catch (Exception e)
         {
+            exitCode = -1;
             toolContent = "error: " + e.Message;
             return true;
         }

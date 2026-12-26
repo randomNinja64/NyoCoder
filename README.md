@@ -143,6 +143,12 @@ Custom modes are listed below the built in modes in the "Mode" dropdown.
 - **view_skill** - loads a skill's `SKILL.md` (and optional linked files) from `%APPDATA%\NyoCoder\skills`
 - **write_file** - writes content to a local file
 
+### MCP Tools
+
+Tools made available by MCP servers (over HTTP(S) or stdio) can be added in the **Tools > Options > NyoCoder > MCP** pane. Click **Test/Refresh Tools** to cache/update the list of available tools so that they can be enabled/disabled (disabled by default) via **NyoCoder > Tools** and restricted per mode via **NyoCoder > Modes** in the same way as non-MCP tools. For servers requiring OAuth, click **Authenticate** to set up OAuth.
+
+MCP servers can be manually managed via `mcp.json` and `mcp-oauth-tokens.json` stored in `%APPDATA%\NyoCoder`.
+
 ### Third-Party Tools
 
 In addition to the listed tools, SimpleLLMChat-compatible tools can be used by extracting them to %appdata%\NyoCoder\Tools.

@@ -14,6 +14,20 @@ namespace NyoCoder
 
     [ClassInterface(ClassInterfaceType.AutoDual)]
     [ComVisible(true)]
+    [Guid("75036D24-1654-4EF7-8E70-59F73412D080")]
+    public class McpOptionsPage : ConfigDialogPage<McpOptionsPageHost>
+    {
+#if !NET35
+        protected override void OnClosed(System.EventArgs e)
+        {
+            if (Host != null) Host.EndPreview();
+            base.OnClosed(e);
+        }
+#endif
+    }
+
+    [ClassInterface(ClassInterfaceType.AutoDual)]
+    [ComVisible(true)]
     [Guid("3E4F5A6B-7C8D-9E0F-A1B2-C3D4E5F60718")]
     public class ToolsOptionsPage : ConfigDialogPage<ToolsOptionsPageHost> { }
 

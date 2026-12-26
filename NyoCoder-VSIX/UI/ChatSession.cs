@@ -308,6 +308,7 @@ namespace NyoCoder
             if (InteractionManager != null)
                 InteractionManager.CancelPending();
             _context.Jobs.Dispose();
+            McpTools.Close(_context);
             ReleaseClaim();
         }
     }

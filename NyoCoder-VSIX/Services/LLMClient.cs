@@ -392,6 +392,12 @@ public partial class LLMClient
                             ran = RunTool(call, modeId, out toolContent, out exitCode, out toolImage, out toolImageMime);
                         }
 
+                        if (exitCode != 0 && stopRequested != null && stopRequested())
+                        {
+                            EndStoppedTurn(null, outputCallback, startBlock);
+                            return;
+                        }
+
                         ConsecutiveToolFailures.Record(
                             ref consecutiveFailedToolCalls, maxConsecutiveFailedToolCalls, ran, exitCode);
 

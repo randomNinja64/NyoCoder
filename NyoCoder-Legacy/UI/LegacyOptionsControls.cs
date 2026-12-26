@@ -33,7 +33,11 @@ namespace NyoCoder
 
         public void GetProperties(ref object propertiesObject) { propertiesObject = null; }
         public void OnOK() { _page.SaveSettingsToStorage(); }
-        public void OnCancel() { }
+        public void OnCancel()
+        {
+            var mcp = _page.Control as McpOptionsPageHost;
+            if (mcp != null) mcp.EndPreview();
+        }
         public void OnHelp() { }
     }
 
@@ -43,6 +47,7 @@ namespace NyoCoder
     [ComVisible(true)] public class ModesOptionsControl : LegacyOptionsControl<ModesOptionsPage> { }
     [ComVisible(true)] public class BuildErrorHandlingOptionsControl : LegacyOptionsControl<BuildErrorHandlingOptionsPage> { }
     [ComVisible(true)] public class IndexingOptionsControl : LegacyOptionsControl<IndexingOptionsPage> { }
+    [ComVisible(true)] public class McpOptionsControl : LegacyOptionsControl<McpOptionsPage> { }
     [ComVisible(true)] public class ToolsOptionsControl : LegacyOptionsControl<ToolsOptionsPage> { }
     [ComVisible(true)] public class WebSearchOptionsControl : LegacyOptionsControl<WebSearchOptionsPage> { }
 }

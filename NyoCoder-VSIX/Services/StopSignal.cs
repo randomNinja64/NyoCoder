@@ -66,7 +66,7 @@ namespace NyoCoder
             return signal.Register(abort);
         }
 
-        private IDisposable Register(Action abort)
+        internal IDisposable Register(Action abort)
         {
             lock (_lock)
             {

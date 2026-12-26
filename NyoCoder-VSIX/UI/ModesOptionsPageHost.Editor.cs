@@ -114,7 +114,7 @@ namespace NyoCoder
                 for (int i = 0; i < _toolList.Items.Count; i++)
                 {
                     if (_toolList.GetItemChecked(i))
-                        tools.Add((string)_toolList.Items[i]);
+                        tools.Add(_allToolNames[i]);
                 }
             }
 
@@ -165,7 +165,7 @@ namespace NyoCoder
         {
             var allowed = new HashSet<string>(tools ?? new string[0], StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < _toolList.Items.Count; i++)
-                _toolList.SetItemChecked(i, allowed.Contains((string)_toolList.Items[i]));
+                _toolList.SetItemChecked(i, allowed.Contains(_allToolNames[i]));
         }
 
         private void UpdateToolListEnabled()

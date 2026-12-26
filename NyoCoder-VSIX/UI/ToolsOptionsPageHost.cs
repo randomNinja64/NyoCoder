@@ -55,6 +55,8 @@ namespace NyoCoder
         public ToolsOptionsPageHost()
         {
             InitializeComponent();
+            HandleCreated += delegate { McpOptionsPageHost.ToolsChanged += RefreshToolRows; RefreshToolRows(); };
+            HandleDestroyed += delegate { McpOptionsPageHost.ToolsChanged -= RefreshToolRows; };
         }
 
         private void InitializeComponent()
@@ -89,10 +91,37 @@ namespace NyoCoder
             return tb;
         }
 
+        private Dictionary<string, McpTools.Tool> mcpTools;
+        private TableLayoutPanel toolStack;
+
+        private void RefreshToolRows()
+        {
+            if (mcpTools == McpOptionsPageHost.AvailableTools) return;
+            var previous = new Dictionary<string, ToolModeRow>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in _modes) previous[row.Name] = row;
+            mcpTools = McpOptionsPageHost.AvailableTools;
+            toolStack.SuspendLayout();
+            _toolNameTips.RemoveAll();
+            _modes.Clear();
+            PopulateRows(toolStack, BuildAllToolNames(ExternalToolRegistry.GetPackages()));
+            foreach (var row in _modes)
+            {
+                ToolModeRow old;
+                if (previous.TryGetValue(row.Name, out old))
+                {
+                    row.StoredApproval = old.StoredApproval;
+                    SelectMode(row, GetMode(old));
+                }
+                else LoadApproval(row);
+            }
+            foreach (var row in previous.Values) row.Off.Parent.Dispose();
+            toolStack.ResumeLayout(true);
+        }
+
         private void BuildContent()
         {
             this.layout.SuspendLayout();
-            this.layout.Controls.Clear();
+            mcpTools = McpOptionsPageHost.AvailableTools;
             this.layout.RowStyles.Clear();
             this.layout.RowCount = 0;
             _optionControls.Clear();
@@ -168,6 +197,7 @@ namespace NyoCoder
             foreach (ExternalToolRegistry.PackageInfo pkg in packages)
                 foreach (string toolName in pkg.ToolNames)
                     allTools.Add(toolName);
+            allTools.AddRange(McpOptionsPageHost.AvailableTools.Keys);
             allTools.Sort(StringComparer.OrdinalIgnoreCase);
             return allTools;
         }
@@ -285,6 +315,25 @@ namespace NyoCoder
 
             // 96-DPI pixels scaled to the display; a fixed 23 clips the text at high DPI.
             int rowHeight = DpiScale.Px(23);
+            toolStack = stack;
+            PopulateRows(stack, allTools);
+
+            int visibleRows = Math.Max(1, Math.Min(allTools.Count, 10));
+            list.Height = (rowHeight * visibleRows) + stack.Padding.Vertical - 4;
+            list.Controls.Add(stack);
+            list.Resize += delegate
+            {
+                stack.Width = Math.Max(120, list.ClientSize.Width - stack.Padding.Horizontal);
+            };
+            return list;
+        }
+
+        private void PopulateRows(TableLayoutPanel stack, List<string> allTools)
+        {
+            stack.Controls.Clear();
+            stack.RowStyles.Clear();
+            stack.RowCount = 0;
+            int rowHeight = DpiScale.Px(23);
             foreach (string toolName in allTools)
             {
                 TableLayoutPanel line = new TableLayoutPanel();
@@ -301,11 +350,11 @@ namespace NyoCoder
                 line.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
                 Label name = new ToolNameLabel();
-                name.Text = toolName;
+                name.Text = McpOptionsPageHost.DisplayName(toolName);
                 name.AutoSize = false;
                 name.Dock = DockStyle.Fill;
                 name.Margin = new Padding(0, 0, 2, 0);
-                _toolNameTips.SetToolTip(name, toolName);
+                _toolNameTips.SetToolTip(name, name.Text);
 
                 ToolModeRow row = new ToolModeRow();
                 row.Name = toolName;
@@ -328,15 +377,6 @@ namespace NyoCoder
 
                 _modes.Add(row);
             }
-
-            int visibleRows = Math.Max(1, Math.Min(allTools.Count, 10));
-            list.Height = (rowHeight * visibleRows) + stack.Padding.Vertical - 4;
-            list.Controls.Add(stack);
-            list.Resize += delegate
-            {
-                stack.Width = Math.Max(120, list.ClientSize.Width - stack.Padding.Horizontal);
-            };
-            return list;
         }
 
         private static RadioButton MakeChoice(string text)
@@ -410,8 +450,22 @@ namespace NyoCoder
             }
         }
 
+        private void LoadApproval(ToolModeRow row)
+        {
+            if (ConfigHandler.IsAutoToolApproval(row.Name))
+                row.StoredApproval = ToolModeChoice.Auto;
+            else if (ConfigHandler.ToolRequiresApproval(row.Name))
+                row.StoredApproval = ToolModeChoice.Manual;
+            else
+                row.StoredApproval = ToolModeChoice.AlwaysRun;
+
+            bool added = mcpTools.ContainsKey(row.Name) && !McpTools.Tools.ContainsKey(row.Name);
+            SelectMode(row, added || ConfigHandler.IsToolDisabled(row.Name) ? ToolModeChoice.Off : row.StoredApproval);
+        }
+
         public override void LoadFromConfig()
         {
+            RefreshToolRows();
             int limit = ConfigHandler.GetMaxConsecutiveFailedToolCalls();
             if (limit > (int)_maxConsecutiveFailures.Maximum)
                 limit = (int)_maxConsecutiveFailures.Maximum;
@@ -421,18 +475,7 @@ namespace NyoCoder
             _jevApiKey.Text = ConfigHandler.GetJevApiKey() ?? string.Empty;
             _jevModel.Text = ConfigHandler.GetJevModel() ?? string.Empty;
 
-            var disabled = new HashSet<string>(ConfigHandler.GetDisabledTools() ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
-            foreach (ToolModeRow row in _modes)
-            {
-                if (ConfigHandler.IsAutoToolApproval(row.Name))
-                    row.StoredApproval = ToolModeChoice.Auto;
-                else if (ConfigHandler.ToolRequiresApproval(row.Name))
-                    row.StoredApproval = ToolModeChoice.Manual;
-                else
-                    row.StoredApproval = ToolModeChoice.AlwaysRun;
-
-                SelectMode(row, disabled.Contains(row.Name) ? ToolModeChoice.Off : row.StoredApproval);
-            }
+            foreach (ToolModeRow row in _modes) LoadApproval(row);
 
             var toolOpts = new Dictionary<string, string>(ExternalToolRegistry.GetOptionDefaults(), StringComparer.OrdinalIgnoreCase);
             foreach (var kvp in ConfigHandler.GetAllValues())
@@ -442,6 +485,7 @@ namespace NyoCoder
 
         public override void SaveToConfig()
         {
+            var enabledMcp = new List<string>();
             var disabled = new List<string>();
             var auto = new List<string>();
             var manual = new List<string>();
@@ -449,6 +493,8 @@ namespace NyoCoder
             {
                 if (GetMode(row) == ToolModeChoice.Off)
                     disabled.Add(row.Name);
+                else if (mcpTools.ContainsKey(row.Name))
+                    enabledMcp.Add(row.Name);
                 ToolModeChoice approval = GetApprovalToSave(row);
                 if (approval == ToolModeChoice.Auto)
                     auto.Add(row.Name);
@@ -458,6 +504,7 @@ namespace NyoCoder
 
             ConfigHandler.SetMaxConsecutiveFailedToolCalls((int)_maxConsecutiveFailures.Value);
             ConfigHandler.SetSelfImprovementEnabled(_selfImprovement.Checked);
+            ConfigHandler.SetConfigValue("enabledMcpTools", string.Join(",", enabledMcp.ToArray()));
             ConfigHandler.SetDisabledTools(disabled);
             ConfigHandler.SetAutoApprovalTools(auto);
             ConfigHandler.SetToolsRequiringApproval(manual);

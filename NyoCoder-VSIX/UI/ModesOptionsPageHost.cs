@@ -175,6 +175,8 @@ namespace NyoCoder
             _editorLayout.Controls.Add(policyPanel, 0, 4);
 
             _toolList = new CheckedListBox();
+            HandleCreated += delegate { McpOptionsPageHost.ToolsChanged += PopulateToolList; PopulateToolList(); };
+            HandleDestroyed += delegate { McpOptionsPageHost.ToolsChanged -= PopulateToolList; };
             _toolList.CheckOnClick = true;
             _toolList.BorderStyle = BorderStyle.FixedSingle;
             _toolList.Dock = DockStyle.Fill;

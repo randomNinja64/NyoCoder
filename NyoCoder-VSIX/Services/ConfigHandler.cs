@@ -434,6 +434,8 @@ namespace NyoCoder
 		public static bool IsToolDisabled(string toolName)
 		{
 			if (string.IsNullOrEmpty(toolName)) return false;
+			if (McpTools.IsDisabled(toolName))
+				return true;
 			foreach (string t in GetConfigList("disabledTools"))
 				if (string.Equals(t, toolName, StringComparison.OrdinalIgnoreCase))
 					return true;

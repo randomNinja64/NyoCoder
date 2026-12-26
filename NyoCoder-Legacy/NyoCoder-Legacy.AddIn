@@ -43,6 +43,10 @@
         <Assembly>NyoCoder-Legacy\NyoCoder-Legacy.dll</Assembly>
         <FullClassName>NyoCoder.IndexingOptionsControl</FullClassName>
       </SubCategory>
+      <SubCategory Name="MCP">
+        <Assembly>NyoCoder-Legacy\NyoCoder-Legacy.dll</Assembly>
+        <FullClassName>NyoCoder.McpOptionsControl</FullClassName>
+      </SubCategory>
       <SubCategory Name="Tools">
         <Assembly>NyoCoder-Legacy\NyoCoder-Legacy.dll</Assembly>
         <FullClassName>NyoCoder.ToolsOptionsControl</FullClassName>

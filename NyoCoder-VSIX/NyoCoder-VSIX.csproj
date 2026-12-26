@@ -417,6 +417,10 @@
     </Content>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Services\Mcp\*.cs" />
+    <Compile Include="UI\McpOptionsPageHost.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Page Include="UI\NyoCoder.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>

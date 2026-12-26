@@ -137,6 +137,8 @@ namespace NyoCoder
                     return entry.Description ?? string.Empty;
             }
 
+            McpTools.Tool tool;
+            if (McpTools.Tools.TryGetValue(toolName, out tool)) return tool.Description;
             return ExternalToolRegistry.GetToolDescription(toolName);
         }
 
@@ -161,6 +163,9 @@ namespace NyoCoder
                         enabled.Add(name);
                 }
             }
+
+            foreach (string name in McpTools.Tools.Keys)
+                if (ModeRegistry.IsToolEnabled(modeId, name)) enabled.Add(name);
 
             return enabled;
         }
@@ -395,6 +400,18 @@ namespace NyoCoder
                     continue;
 
                 toolsArray.Add(CreateToolDefinition(def.Name, def.Description, def.Props, def.Required));
+            }
+
+            foreach (var tool in McpTools.Tools.Values)
+            {
+                if (!ModeRegistry.IsToolEnabled(modeId, tool.Name)) continue;
+                toolsArray.Add(new JObject {
+                    { "type", "function" },
+                    { "function", new JObject {
+                        { "name", tool.Name }, { "description", tool.Description },
+                        { "parameters", tool.Schema.DeepClone() }
+                    } }
+                });
             }
 
             foreach (JToken externalTool in ExternalToolRegistry.BuildToolsArray())

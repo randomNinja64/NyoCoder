@@ -8,7 +8,6 @@ namespace NyoCoder
         public override void LoadFromConfig()
         {
             ExternalToolRegistry.EnsureLoaded();
-            _allToolNames = BuildAllToolNames();
             PopulateToolList();
 
             ModeRegistry.GetEditableSnapshot(out _builtInOverrides, out _customModes);
@@ -40,15 +39,21 @@ namespace NyoCoder
                 foreach (string toolName in pkg.ToolNames)
                     allTools.Add(toolName);
             }
+            allTools.AddRange(McpOptionsPageHost.AvailableTools.Keys);
             allTools.Sort(StringComparer.OrdinalIgnoreCase);
             return allTools;
         }
 
         private void PopulateToolList()
         {
+            var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (int index in _toolList.CheckedIndices) selected.Add(_allToolNames[index]);
+            _allToolNames = BuildAllToolNames();
+            _toolList.BeginUpdate();
             _toolList.Items.Clear();
             foreach (string toolName in _allToolNames)
-                _toolList.Items.Add(toolName, false);
+                _toolList.Items.Add(McpOptionsPageHost.DisplayName(toolName), selected.Contains(toolName));
+            _toolList.EndUpdate();
         }
 
         private void RefreshModeList()

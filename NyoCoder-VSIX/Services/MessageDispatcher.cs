@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
@@ -400,13 +399,11 @@ namespace NyoCoder
 
                 if (reviewResult == PlanReviewResult.Execute)
                 {
-                    _setMode(ModeIds.Agent);
-
-                    // Prefer the plan file on disk (the source of truth); fall back to
-                    // scraping the transcript if PLAN.md was never written.
                     string planText = PlanFile.ReadAll();
                     if (TextNormalization.IsNullOrWhiteSpace(planText))
-                        planText = ExtractApprovedPlan(llmClient.Conversation);
+                        continue;
+
+                    _setMode(ModeIds.Agent);
 
                     // Drop planning transcript; agent starts with a fresh context seeded by the plan.
                     llmClient.Conversation.Clear();
@@ -476,46 +473,9 @@ namespace NyoCoder
         /// </summary>
         private static string BuildPlanHandoffMessage(string planText)
         {
-            if (TextNormalization.IsNullOrWhiteSpace(planText))
-            {
-                return "The approved plan could not be recovered from the planning conversation. "
-                    + "Ask the user to restate the plan, then implement it. "
-                    + "Use manage_plan to track your progress through the steps if the tool is available.";
-            }
-
             return "The following plan has been approved. Implement it now. "
                 + "Use manage_plan to track your progress through the steps if the tool is available.\n\n"
                 + planText.Trim();
-        }
-
-        /// <summary>
-        /// Pulls the approved plan out of the planning transcript: prefers the latest
-        /// assistant message that contains a "## Plan:" heading, otherwise the latest
-        /// non-empty assistant text.
-        /// </summary>
-        private static string ExtractApprovedPlan(List<LLMClient.ChatMessage> conversation)
-        {
-            if (conversation == null || conversation.Count == 0)
-                return string.Empty;
-
-            string lastAssistant = null;
-
-            for (int i = conversation.Count - 1; i >= 0; i--)
-            {
-                LLMClient.ChatMessage msg = conversation[i];
-                if (!string.Equals(msg.Role, "assistant", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                if (TextNormalization.IsNullOrWhiteSpace(msg.Content))
-                    continue;
-
-                if (lastAssistant == null)
-                    lastAssistant = msg.Content.Trim();
-
-                if (msg.Content.IndexOf("## Plan:", StringComparison.OrdinalIgnoreCase) >= 0)
-                    return msg.Content.Trim();
-            }
-
-            return lastAssistant ?? string.Empty;
         }
     }
 }

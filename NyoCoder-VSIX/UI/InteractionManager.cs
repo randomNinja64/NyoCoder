@@ -266,7 +266,8 @@ namespace NyoCoder
                 _planReviewResult = PlanReviewResult.Cancel;
                 _planRefineText = null;
 
-                EditorService.InvokeOnUIThread(() => ShowPlanReviewUI());
+                bool canExecute = !TextNormalization.IsNullOrWhiteSpace(PlanFile.ReadAll());
+                EditorService.InvokeOnUIThread(() => ShowPlanReviewUI(canExecute));
 
                 waitHandle.WaitOne();
                 _pendingWaitHandle = null;
@@ -276,14 +277,17 @@ namespace NyoCoder
             }
         }
 
-        private void ShowPlanReviewUI()
+        private void ShowPlanReviewUI(bool canExecute)
         {
             _startBlock();
-            _appendText("[Review the plan above. Execute, refine, or cancel?]\n");
+            _appendText(canExecute
+                ? "[Review " + PlanFile.FileName + ". Execute, refine, or cancel?]\n"
+                : "[No readable, non-empty " + PlanFile.FileName + " found. Refine or cancel?]\n");
 
             _buttonPanel.Children.Clear();
 
-            _buttonPanel.Children.Add(CreateStandardButton("Execute Plan", OnPlanExecute));
+            if (canExecute)
+                _buttonPanel.Children.Add(CreateStandardButton("Execute Plan", OnPlanExecute));
 
             _questionOtherBox = new TextBox
             {

@@ -158,6 +158,17 @@ In addition to the listed tools, SimpleLLMChat-compatible tools can be used by e
 
 For more information on these tools, please see [SimpleLLMChat](https://github.com/randomNinja64/SimpleLLMChat) and [SimpleLLMChat-Tool-SDK](https://github.com/randomNinja64/SimpleLLMChat-Tool-SDK).
 
+## Tests
+
+Test projects live under `Tests\` and are not included in release builds. To build and run tests, from the repo root, run:
+
+```
+build-tests.bat
+run-tests.bat
+```
+
+`build-tests.bat` builds the test suite. `run-tests.bat` runs every test (or matching tests when a prefix is passed, e.g. `run-tests.bat --only chat.`) and writes logs under `Tests\logs\`.
+
 ## Credits
 
 - cURL builds (for TLS on legacy systems) are provided by [LoRd_MuldeR](https://github.com/lordmulder)

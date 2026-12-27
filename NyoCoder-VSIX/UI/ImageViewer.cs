@@ -23,7 +23,7 @@ namespace NyoCoder
             SetResourceReference(BackgroundProperty, VsBrushes.WindowKey);
             var layout = new DockPanel();
             var toolbar = new DockPanel { Margin = new Thickness(8) };
-            DockPanel.SetDock(toolbar, Dock.Top);
+            DockPanel.SetDock(toolbar, Dock.Bottom);
             layout.Children.Add(toolbar);
             var save = new Button { Content = "_Save As...", Padding = new Thickness(12, 4, 12, 4) };
             save.Click += SaveAs_Click;

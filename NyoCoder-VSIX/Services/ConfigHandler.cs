@@ -596,6 +596,16 @@ namespace NyoCoder
 			SetConfigValue("markdownparsing", value ? "1" : "0");
 		}
 
+		public static bool GetMermaidDiagrams()
+		{
+			return GetConfigValue("mermaiddiagrams", "1") == "1";
+		}
+
+		public static void SetMermaidDiagrams(bool value)
+		{
+			SetConfigValue("mermaiddiagrams", value ? "1" : "0");
+		}
+
 		public static ChatBlockDisplayMode GetThinkingDisplayMode()
 		{
 			return ParseChatBlockDisplayMode(GetConfigValue("thinkingdisplay"), ChatBlockDisplayMode.Collapsed);
@@ -804,7 +814,7 @@ namespace NyoCoder
 					"autoRag", "chatHistoryLimit", "chatTitlesByModel", "contextWindowSize", "maxFileContentLength",
 					"maxContextImages", "maxOpenFilesInContext", "maxReadLines");
 				AppendSection(lines, ref firstSection, "Appearance", config, written,
-					"markdownparsing", "thinkingdisplay", "toolcalldisplay", "tooloutputdisplay");
+					"markdownparsing", "mermaiddiagrams", "thinkingdisplay", "toolcalldisplay", "tooloutputdisplay");
 				AppendSection(lines, ref firstSection, "Indexing", config, written,
 					"indexingMode", "embeddingsEndpoint", "embeddingsModel", "embeddingsApiKey",
 					"embeddingsMaxChars",

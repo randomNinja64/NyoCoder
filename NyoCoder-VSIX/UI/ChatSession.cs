@@ -263,7 +263,7 @@ namespace NyoCoder
         /// </summary>
         public void ApplyMarkdown()
         {
-            if (!ConfigHandler.GetMarkdownParsing())
+            if (!ConfigHandler.GetMarkdownParsing() && !ConfigHandler.GetMermaidDiagrams())
                 return;
 
             EditorService.InvokeOnUIThread(() =>

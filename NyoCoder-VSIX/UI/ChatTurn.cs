@@ -112,7 +112,8 @@ namespace NyoCoder
             if (_image != null) return;
             _markdown = true;
             if (_document != null)
-                MarkdownHandler.ProcessMarkdown(_document, ref MarkdownProcessedBlockCount);
+                MarkdownHandler.FormatChat(_document, ref MarkdownProcessedBlockCount,
+                    ConfigHandler.GetMarkdownParsing(), ConfigHandler.GetMermaidDiagrams());
         }
 
         public void ApplyFontSize(double size)

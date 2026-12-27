@@ -262,6 +262,7 @@
     <Compile Include="UI\ChatTurnView.cs" />
     <Compile Include="UI\ChatMessageDocumentBehavior.cs" />
     <Compile Include="UI\MarkdownHandler.cs" />
+    <Compile Include="UI\Mermaid\*.cs" />
     <Compile Include="UI\ModelChooserDialog.cs">
       <SubType>Form</SubType>
     </Compile>

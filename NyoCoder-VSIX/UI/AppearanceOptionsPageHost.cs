@@ -7,6 +7,7 @@ namespace NyoCoder
         private static readonly string[] DisplayModeOptions = { "Shown", "Collapsed", "Hidden" };
 
         private CheckBox chkMarkdownParsing;
+        private CheckBox chkMermaidDiagrams;
         private Label lblThinkingDisplay;
         private ComboBox cboThinkingDisplay;
         private Label lblToolCallDisplay;
@@ -28,7 +29,13 @@ namespace NyoCoder
             chkMarkdownParsing = new CheckBox
             {
                 AutoSize = true,
-                Text = "Render Markdown in chat output"
+                Text = "Enable Markdown Parsing"
+            };
+
+            chkMermaidDiagrams = new CheckBox
+            {
+                AutoSize = true,
+                Text = "Enable Mermaid Diagrams"
             };
 
             lblThinkingDisplay = new Label
@@ -61,6 +68,7 @@ namespace NyoCoder
 
             AddRow(MakeSectionTitle("Chat"), new Padding(0, 0, 0, 12), false);
             AddRow(chkMarkdownParsing, new Padding(0, 0, 0, 12), true);
+            AddRow(chkMermaidDiagrams, new Padding(0, 0, 0, 12), true);
 
             AddRow(MakeSectionTitle("Display"), new Padding(0, 0, 0, 12), false);
             AddRow(lblThinkingDisplay, new Padding(0, 0, 0, 4), true);
@@ -94,6 +102,12 @@ namespace NyoCoder
             set { chkMarkdownParsing.Checked = value; }
         }
 
+        public bool MermaidDiagrams
+        {
+            get { return chkMermaidDiagrams.Checked; }
+            set { chkMermaidDiagrams.Checked = value; }
+        }
+
         public ChatBlockDisplayMode ThinkingDisplayMode
         {
             get { return DisplayModeFromCombo(cboThinkingDisplay); }
@@ -115,6 +129,7 @@ namespace NyoCoder
         public override void LoadFromConfig()
         {
             MarkdownParsing = ConfigHandler.GetMarkdownParsing();
+            MermaidDiagrams = ConfigHandler.GetMermaidDiagrams();
             ThinkingDisplayMode = ConfigHandler.GetThinkingDisplayMode();
             ToolCallDisplayMode = ConfigHandler.GetToolCallDisplayMode();
             ToolOutputDisplayMode = ConfigHandler.GetToolOutputDisplayMode();
@@ -124,6 +139,7 @@ namespace NyoCoder
         public override void SaveToConfig()
         {
             ConfigHandler.SetMarkdownParsing(MarkdownParsing);
+            ConfigHandler.SetMermaidDiagrams(MermaidDiagrams);
             ConfigHandler.SetThinkingDisplayMode(ThinkingDisplayMode);
             ConfigHandler.SetToolCallDisplayMode(ToolCallDisplayMode);
             ConfigHandler.SetToolOutputDisplayMode(ToolOutputDisplayMode);

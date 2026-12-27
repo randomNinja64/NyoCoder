@@ -108,7 +108,7 @@ namespace NyoCoder
                     if (!tables.ByName.TryGetValue(name, out candidates) || candidates == null || candidates.Count == 0)
                         continue;
 
-                    SymbolEntry definition = ResolveDefinition(name, referencerFile, lineNo, candidates);
+                    SymbolEntry definition = ResolveDefinition(referencerFile, lineNo, candidates);
                     if (definition == null || string.IsNullOrEmpty(definition.File))
                         continue;
 
@@ -137,7 +137,6 @@ namespace NyoCoder
         }
 
         private static SymbolEntry ResolveDefinition(
-            string name,
             string referencerFile,
             int referencerLine,
             List<SymbolEntry> candidates)

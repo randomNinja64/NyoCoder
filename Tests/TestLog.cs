@@ -87,11 +87,11 @@ public static class TestLog
         Info("Issues=" + _issuesPath + " (written if any FAIL or case_ms>=" + SlowThresholdMs + ")");
     }
 
-    public static void Close(int pass, int fail, int skip, long suiteMs)
+    public static void Close(int pass, int fail, long suiteMs)
     {
         WriteHotSpots(10);
         WriteFailedOrSlow();
-        Info(string.Format("DONE pass={0} fail={1} skip={2} suite_ms={3}", pass, fail, skip, suiteMs));
+        Info(string.Format("DONE pass={0} fail={1} skip=0 suite_ms={2}", pass, fail, suiteMs));
         if (_writer != null)
         {
             _writer.Dispose();

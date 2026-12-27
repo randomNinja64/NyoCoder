@@ -52,11 +52,6 @@ namespace NyoCoder
             get { return _allowed; }
         }
 
-        public static double? Confidence
-        {
-            get { return _confidence; }
-        }
-
         public static void Begin(JevGateDecision decision, bool showConfidence)
         {
             _active = true;

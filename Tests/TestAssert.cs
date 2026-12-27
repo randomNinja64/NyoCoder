@@ -5,11 +5,6 @@ public class TestFailureException : Exception
     public TestFailureException(string message) : base(message) { }
 }
 
-public class TestSkipException : Exception
-{
-    public TestSkipException(string message) : base(message) { }
-}
-
 public static class TestAssert
 {
     public static void True(bool condition, string message)
@@ -40,17 +35,6 @@ public static class TestAssert
     public static void Contains(string haystack, string needle, string message)
     {
         if (haystack == null || needle == null || haystack.IndexOf(needle, StringComparison.Ordinal) < 0)
-        {
-            throw new TestFailureException(
-                (message ?? "contains") + "\n  needle: " + (needle ?? "(null)") +
-                "\n  haystack: " + Truncate(haystack, 500));
-        }
-    }
-
-    public static void ContainsIgnoreCase(string haystack, string needle, string message)
-    {
-        if (haystack == null || needle == null ||
-            haystack.IndexOf(needle, StringComparison.OrdinalIgnoreCase) < 0)
         {
             throw new TestFailureException(
                 (message ?? "contains") + "\n  needle: " + (needle ?? "(null)") +

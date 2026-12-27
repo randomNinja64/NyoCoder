@@ -322,17 +322,6 @@ namespace NyoCoder
                 Symbols.AddRange(symbols);
         }
 
-        internal void ClearAllCallers()
-        {
-            if (Symbols == null)
-                return;
-            foreach (SymbolEntry symbol in Symbols)
-            {
-                if (symbol != null && symbol.Callers != null)
-                    symbol.Callers.Clear();
-            }
-        }
-
         internal void RemoveCallersFromFile(string file)
         {
             if (string.IsNullOrEmpty(file) || Symbols == null)

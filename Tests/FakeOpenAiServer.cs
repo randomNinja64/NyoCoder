@@ -61,7 +61,6 @@ public sealed class FakeOpenAiServer : IDisposable
     {
         public bool IsToolCall;
         public bool IsApiError;
-        public bool IsTruncated;
         public int HttpStatus;
         public bool IncludeNullError;
         public string Content;
@@ -69,7 +68,6 @@ public sealed class FakeOpenAiServer : IDisposable
         public string ToolName;
         public string ToolId;
         public string ToolArguments;
-        public string RawSse;
     }
 
     private readonly HttpListener _listener;
@@ -77,7 +75,6 @@ public sealed class FakeOpenAiServer : IDisposable
     private readonly object _scriptGate = new object();
     private readonly Queue<ScriptedReply> _script = new Queue<ScriptedReply>();
     private volatile bool _running;
-    private int _turn;
 
     public string BaseUrl { get; private set; }
     public string LastPath { get; private set; }
@@ -85,38 +82,6 @@ public sealed class FakeOpenAiServer : IDisposable
     public string LastAuthorization { get; private set; }
 
     public int EmbeddingsRequestCount { get; private set; }
-
-    /// <summary>Texts sent for embedding across all requests (the "input" array entries).</summary>
-    public int EmbeddingsInputCount { get; private set; }
-
-    /// <summary>Strings in the request's "input" array; no JSON library in this shared file.</summary>
-    private static int CountInputStrings(string body)
-    {
-        int i = body.IndexOf("\"input\":[", StringComparison.Ordinal);
-        if (i < 0)
-            return 0;
-        int count = 0;
-        bool inString = false;
-        for (i += "\"input\":[".Length; i < body.Length; i++)
-        {
-            char c = body[i];
-            if (inString)
-            {
-                if (c == '\\')
-                    i++;
-                else if (c == '"')
-                    inString = false;
-            }
-            else if (c == '"')
-            {
-                inString = true;
-                count++;
-            }
-            else if (c == ']')
-                break;
-        }
-        return count;
-    }
 
     private readonly List<string> _embeddingsInputs = new List<string>();
 
@@ -131,9 +96,6 @@ public sealed class FakeOpenAiServer : IDisposable
     /// every text gets [1, 0] and every chunk matches every query equally.
     /// </summary>
     public Func<string, float[]> EmbeddingFor { get; set; }
-
-    /// <summary>When set, embeddings requests wait (up to a minute) until it is open.</summary>
-    public ManualResetEventSlim EmbeddingsGate { get; set; }
 
     /// <summary>The strings of the request's "input" array, unescaped.</summary>
     private static List<string> InputStrings(string body)
@@ -187,85 +149,12 @@ public sealed class FakeOpenAiServer : IDisposable
     /// <summary>Vectors returned per embeddings request (a full batch by default).</summary>
     public int EmbeddingsVectorCount { get; set; }
 
-    private readonly List<string> _chatBodies = new List<string>();
+    private const string TitleRequestMarker = "Reply with the title only";
 
-    /// <summary>Every chat completion request body received, oldest first.</summary>
-    public List<string> ChatBodies
-    {
-        get { lock (_scriptGate) return new List<string>(_chatBodies); }
-    }
-
-    /// <summary>Waits until <paramref name="count"/> chat requests have arrived; fails after 20 seconds.</summary>
-    public void WaitForChatRequests(int count)
-    {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(20);
-        while (ChatBodies.Count < count)
-        {
-            if (DateTime.UtcNow > deadline)
-                throw new TestFailureException("expected " + count + " requests, got " + ChatBodies.Count);
-            Thread.Sleep(25);
-        }
-    }
-
-    /// <summary>
-    /// Text in the CLI's chat-title request. Title requests are answered with
-    /// <see cref="TitleReply"/> and kept apart from the scripted replies and
-    /// <see cref="ChatBodies"/>, so tests script only the conversation.
-    /// </summary>
-    public const string TitleRequestMarker = "Reply with the title only";
-
-    /// <summary>The model's answer to a title request. Null: an empty reply, so the CLI keeps the first-message title.</summary>
-    public string TitleReply { get; set; }
-
-    /// <summary>
-    /// When set, title replies wait (up to a minute) until it is open: the CLI is held
-    /// between the end of its first turn and its next prompt.
-    /// </summary>
-    public ManualResetEventSlim TitleGate { get; set; }
-
-    private readonly List<string> _titleBodies = new List<string>();
-
-    public List<string> TitleBodies
-    {
-        get { lock (_scriptGate) return new List<string>(_titleBodies); }
-    }
-
-    public int SystemOneRequestCount { get; private set; }
-    public string SystemOneAuthorization { get; private set; }
-    public string SystemOneBody { get; private set; }
     public string SystemOneChoice { get; set; }
-    public double? SystemOneConfidence { get; set; }
-    public int SystemOneStatusCode { get; set; }
-
-    /// <summary>When set, the decision endpoint answers 200 with this body as is.</summary>
-    public string SystemOneRawBody { get; set; }
-
-    /// <summary>When true, chat replies include ~2KB markdown with a turn index.</summary>
-    public bool LongMarkdownReplies { get; set; }
-
-    public string FixedReply { get; set; }
-
-    /// <summary>
-    /// Delay between SSE content chunks (~20–40ms ≈ LLM-ish token cadence).
-    /// 0 = still stream + flush each chunk, but with no sleep.
-    /// </summary>
-    public int StreamDelayMs { get; set; }
-
-    /// <summary>
-    /// When set, chat replies wait (up to a minute) until it is open: a test holds a reply
-    /// back while it does something else. Title requests don't wait.
-    /// </summary>
-    public ManualResetEventSlim ReplyGate { get; set; }
-
-    /// <summary>Characters per SSE content delta.</summary>
-    public int StreamChunkChars { get; set; }
 
     public FakeOpenAiServer()
     {
-        FixedReply = "Hello from FakeOpenAiServer.";
-        StreamDelayMs = 30;
-        StreamChunkChars = 16;
-        SystemOneStatusCode = 200;
         EmbeddingsStatusCode = 200;
         EmbeddingsVectorCount = 32;
         string baseUrl;
@@ -345,31 +234,6 @@ public sealed class FakeOpenAiServer : IDisposable
         }
     }
 
-    /// <summary>Streams the content, then drops the connection with no finish or [DONE].</summary>
-    public void EnqueueTruncatedContent(string content)
-    {
-        lock (_scriptGate)
-        {
-            _script.Enqueue(new ScriptedReply
-            {
-                IsTruncated = true,
-                Content = content ?? ""
-            });
-        }
-    }
-
-    /// <summary>
-    /// Answers the next chat request with <paramref name="sse"/> exactly as given, as
-    /// one text/event-stream body: for tests of how the client parses odd streams.
-    /// </summary>
-    public void EnqueueRawSse(string sse)
-    {
-        lock (_scriptGate)
-        {
-            _script.Enqueue(new ScriptedReply { RawSse = sse ?? "" });
-        }
-    }
-
     public void EnqueueToolCall(string name, string id, string argumentsJson)
     {
         lock (_scriptGate)
@@ -429,13 +293,12 @@ public sealed class FakeOpenAiServer : IDisposable
                 body = reader.ReadToEnd();
         }
         // A title request follows a chat's first reply; tests asking for the last
-        // request mean the conversation's (see TitleBodies for title requests).
+        // request mean the conversation's.
         if (body.IndexOf(TitleRequestMarker, StringComparison.Ordinal) < 0)
             LastBody = body;
         TestLog.Detail("FakeOpenAi " + ctx.Request.HttpMethod + " " + path + " body_len=" + body.Length);
 
-        if (path.EndsWith("/v1/models", StringComparison.OrdinalIgnoreCase) ||
-            path.Equals("/v1/models", StringComparison.OrdinalIgnoreCase))
+        if (path.EndsWith("/v1/models", StringComparison.OrdinalIgnoreCase))
         {
             string json = "{\"object\":\"list\",\"data\":[{\"id\":\"test-model\",\"object\":\"model\"}]}";
             WriteJson(ctx, 200, json);
@@ -444,30 +307,9 @@ public sealed class FakeOpenAiServer : IDisposable
 
         if (path.IndexOf("/v1/systemone", StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            SystemOneRequestCount++;
-            SystemOneAuthorization = LastAuthorization;
-            SystemOneBody = body;
-            if (SystemOneStatusCode != 200)
-            {
-                WriteJson(ctx, SystemOneStatusCode, "{\"error\":{\"message\":\"forced\"}}");
-                return;
-            }
-
-            if (SystemOneRawBody != null)
-            {
-                WriteJson(ctx, 200, SystemOneRawBody);
-                return;
-            }
-
             string choice = string.IsNullOrEmpty(SystemOneChoice) ? "confirm" : SystemOneChoice;
-            string confidenceField = "";
-            if (SystemOneConfidence.HasValue)
-            {
-                confidenceField = ",\"confidence\":" + SystemOneConfidence.Value.ToString(
-                    "0.00", CultureInfo.InvariantCulture);
-            }
             string json = "{\"model\":\"jev-latest\",\"answers\":{\"gate\":{\"type\":\"choice\",\"choice\":\""
-                + choice + "\"" + confidenceField
+                + choice + "\""
                 + "}},\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}";
             WriteJson(ctx, 200, json);
             return;
@@ -477,34 +319,22 @@ public sealed class FakeOpenAiServer : IDisposable
         {
             if (body.IndexOf(TitleRequestMarker, StringComparison.Ordinal) >= 0)
             {
-                lock (_scriptGate)
-                    _titleBodies.Add(body);
-                ManualResetEventSlim titleGate = TitleGate;
-                if (titleGate != null)
-                    titleGate.Wait(60000);
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "text/event-stream";
                 ctx.Response.SendChunked = true;
                 using (Stream output = ctx.Response.OutputStream)
-                    WriteContentSse(output, TitleReply ?? "", false);
+                    WriteContentSse(output, "", false);
                 ctx.Response.Close();
                 return;
             }
 
-            lock (_scriptGate)
-                _chatBodies.Add(body);
             WriteSseChat(ctx);
             return;
         }
 
         if (path.IndexOf("/v1/embeddings", StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            ManualResetEventSlim embeddingsGate = EmbeddingsGate;
-            if (embeddingsGate != null)
-                embeddingsGate.Wait(60000);
-
             EmbeddingsRequestCount++;
-            EmbeddingsInputCount += CountInputStrings(body);
             List<string> inputs = InputStrings(body);
             lock (_scriptGate)
                 _embeddingsInputs.AddRange(inputs);
@@ -543,11 +373,6 @@ public sealed class FakeOpenAiServer : IDisposable
 
     private void WriteSseChat(HttpListenerContext ctx)
     {
-        ManualResetEventSlim gate = ReplyGate;
-        if (gate != null)
-            gate.Wait(60000);
-
-        _turn++;
         ScriptedReply scripted = null;
         lock (_scriptGate)
         {
@@ -565,24 +390,9 @@ public sealed class FakeOpenAiServer : IDisposable
         ctx.Response.ContentType = "text/event-stream";
         ctx.Response.SendChunked = true;
 
-        if (scripted != null && scripted.IsTruncated)
-        {
-            WriteContentChunks(ctx.Response.OutputStream, scripted.Content, false);
-            // Let the client read what was sent before the reset discards it.
-            Thread.Sleep(300);
-            ctx.Response.Abort();
-            return;
-        }
-
         using (Stream output = ctx.Response.OutputStream)
         {
-            if (scripted != null && scripted.RawSse != null)
-            {
-                byte[] raw = Encoding.UTF8.GetBytes(scripted.RawSse);
-                output.Write(raw, 0, raw.Length);
-                output.Flush();
-            }
-            else if (scripted != null && scripted.IsApiError)
+            if (scripted != null && scripted.IsApiError)
                 WriteApiErrorSse(output, scripted.Content);
             else if (scripted != null && scripted.IsToolCall)
                 WriteToolCallSse(output, scripted);
@@ -596,43 +406,10 @@ public sealed class FakeOpenAiServer : IDisposable
                     output.Write(reasoning, 0, reasoning.Length);
                     output.Flush();
                 }
-                WriteContentSse(output, ResolveContent(scripted), scripted != null && scripted.IncludeNullError);
+                WriteContentSse(output, scripted == null ? "Hello from FakeOpenAiServer." : scripted.Content, scripted != null && scripted.IncludeNullError);
             }
         }
         ctx.Response.Close();
-    }
-
-    private string ResolveContent(ScriptedReply scripted)
-    {
-        if (scripted != null)
-            return scripted.Content ?? "";
-
-        if (LongMarkdownReplies)
-        {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("# Reply turn " + _turn);
-            sb.AppendLine();
-            sb.AppendLine("This is a canned markdown reply for long-chat profiling.");
-            sb.AppendLine();
-            sb.AppendLine("- item one");
-            sb.AppendLine("- item two");
-            sb.AppendLine("- item three");
-            sb.AppendLine();
-            sb.AppendLine("| Name | Value | Note |");
-            sb.AppendLine("| :--- | ---: | :---: |");
-            sb.AppendLine("| **turn** | " + _turn + " | `code \\| pipe` |");
-            sb.AppendLine("| link | [docs](https://example.com) | a<br>b |");
-            sb.AppendLine();
-            sb.AppendLine("```csharp");
-            for (int i = 0; i < 40; i++)
-                sb.AppendLine("// line " + i + " padding for ~2KB body turn=" + _turn);
-            sb.AppendLine("```");
-            sb.AppendLine();
-            sb.AppendLine("End of turn " + _turn + ".");
-            return sb.ToString();
-        }
-
-        return FixedReply ?? "ok";
     }
 
     private void WriteApiErrorSse(Stream output, string message)
@@ -642,11 +419,6 @@ public sealed class FakeOpenAiServer : IDisposable
         byte[] bytes = Encoding.UTF8.GetBytes(evt);
         output.Write(bytes, 0, bytes.Length);
         output.Flush();
-    }
-
-    private void WriteContentSse(Stream output, string content)
-    {
-        WriteContentSse(output, content, false);
     }
 
     private void WriteContentSse(Stream output, string content, bool includeNullError)
@@ -662,8 +434,7 @@ public sealed class FakeOpenAiServer : IDisposable
 
     private void WriteContentChunks(Stream output, string content, bool includeNullError)
     {
-        int delayMs = StreamDelayMs;
-        int chunkChars = StreamChunkChars > 0 ? StreamChunkChars : 16;
+        const int chunkChars = 16;
         if (content == null)
             content = "";
 
@@ -680,8 +451,6 @@ public sealed class FakeOpenAiServer : IDisposable
             byte[] bytes = Encoding.UTF8.GetBytes(evt);
             output.Write(bytes, 0, bytes.Length);
             output.Flush();
-            if (delayMs > 0)
-                Thread.Sleep(delayMs);
         }
     }
 
@@ -696,7 +465,7 @@ public sealed class FakeOpenAiServer : IDisposable
         output.Flush();
 
         string args = call.ToolArguments ?? "{}";
-        int chunkChars = StreamChunkChars > 0 ? StreamChunkChars : 16;
+        const int chunkChars = 16;
         for (int i = 0; i < args.Length; i += chunkChars)
         {
             if (!_running)

@@ -121,7 +121,7 @@ namespace NyoCoder
                 return prompt.StartsWith("editor") && prompt.Contains("retrieval") && prompt.EndsWith("question");
             });
             if (IncludesGroup("http."))
-                using (var server = new FakeOpenAiServer { StreamDelayMs = 0 }) Http(server, root);
+                using (var server = new FakeOpenAiServer()) Http(server, root);
         }
 
         static void Http(FakeOpenAiServer server, string root)

@@ -21,13 +21,11 @@ public static class TestRunner
 
     public static int PassCount;
     public static int FailCount;
-    public static int SkipCount;
 
     public static void ResetCounts()
     {
         PassCount = 0;
         FailCount = 0;
-        SkipCount = 0;
     }
 
     public static void AddProcessMs(long ms)
@@ -50,12 +48,6 @@ public static class TestRunner
             status = "PASS";
             PassCount++;
         }
-        catch (TestSkipException ex)
-        {
-            status = "SKIP";
-            SkipCount++;
-            detail = "  reason: " + ex.Message;
-        }
         catch (Exception ex)
         {
             status = "FAIL";
@@ -66,11 +58,6 @@ public static class TestRunner
         }
         sw.Stop();
         TestLog.Result(name, status, sw.ElapsedMilliseconds, _currentProcessMs, detail);
-    }
-
-    public static void Skip(string reason)
-    {
-        throw new TestSkipException(reason);
     }
 
     public static int ExitCode
@@ -113,7 +100,7 @@ public static class SuiteMain
         try
         {
             runTests();
-            if (TestRunner.PassCount + TestRunner.FailCount + TestRunner.SkipCount == 0)
+            if (TestRunner.PassCount + TestRunner.FailCount == 0)
                 throw new ArgumentException("No tests matched --only " + TestRunner.Only);
         }
         catch (Exception ex)
@@ -123,9 +110,9 @@ public static class SuiteMain
             TestLog.Result("(suite)", "FAIL", sw.ElapsedMilliseconds, 0, "  " + ex);
         }
         sw.Stop();
-        TestLog.Close(TestRunner.PassCount, TestRunner.FailCount, TestRunner.SkipCount, sw.ElapsedMilliseconds);
-        Console.WriteLine(string.Format("[{0}] DONE  {1} pass, {2} fail, {3} skip  ({4} ms)",
-            suiteName, TestRunner.PassCount, TestRunner.FailCount, TestRunner.SkipCount, sw.ElapsedMilliseconds));
+        TestLog.Close(TestRunner.PassCount, TestRunner.FailCount, sw.ElapsedMilliseconds);
+        Console.WriteLine(string.Format("[{0}] DONE  {1} pass, {2} fail, 0 skip  ({3} ms)",
+            suiteName, TestRunner.PassCount, TestRunner.FailCount, sw.ElapsedMilliseconds));
         Console.WriteLine("Log: " + TestLog.LogPath);
         if (!string.IsNullOrEmpty(TestLog.IssuesPath) && File.Exists(TestLog.IssuesPath))
             Console.WriteLine("Issues: " + TestLog.IssuesPath);

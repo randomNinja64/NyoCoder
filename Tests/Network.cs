@@ -243,6 +243,40 @@ namespace NyoCoder
             });
             server.EmbeddingFor = s => new[] { (float)s.Length, 1f };
             Func<EmbeddingsClient> embed = () => new EmbeddingsClient(url, "fixture-key", "embed");
+            request("incremental_index", () =>
+            {
+                string folder = Directory.CreateDirectory(Path.Combine(root, "semantic")).FullName;
+                string path = Path.Combine(folder, "First.cs");
+                File.WriteAllText(path, "class First {}");
+                File.WriteAllText(Path.Combine(folder, "Other.cs"), "class Other {}");
+                EditorService.Host = new EnvDTE80.DTE2 { Solution = new EnvDTE.Document { FullName = Path.Combine(folder, "Test.sln") } };
+                try
+                {
+                    ConfigHandler.SetIndexingMode(IndexingMode.Semantic);
+                    ConfigHandler.SetConfigValue("embeddingsEndpoint", url);
+                    ConfigHandler.SetConfigValue("embeddingsModel", "embed");
+                    WaitForIndex(CodebaseIndexer.RequestFullIndex);
+                    var index = CodebaseIndex.GetCurrent();
+                    Equal(2, index.Vectors.Count, "initial vectors");
+                    int before = server.EmbeddingsInputs.Count;
+                    WaitForIndex(() => CodebaseIndexer.RequestIndexFile(path));
+                    WaitForIndex(CodebaseIndexer.RequestReconcile);
+                    Equal(before, server.EmbeddingsInputs.Count, "unchanged inputs");
+                    File.WriteAllText(path, "class Replacement {}");
+                    WaitForIndex(() => CodebaseIndexer.RequestIndexFile(path));
+                    CodebaseIndex.Invalidate();
+                    index = CodebaseIndex.GetCurrent();
+                    return server.EmbeddingsInputs.Count == before + 1 && index.Vectors.Count == 2 &&
+                        Directory.GetFiles(index.RootDir, "vectors*.bin").Length == 2 &&
+                        index.Symbols.Any(s => s.Name == "Replacement");
+                }
+                finally
+                {
+                    EditorService.Host = null;
+                    CodebaseIndex.Invalidate();
+                    ConfigHandler.ReloadConfig();
+                }
+            });
             request("embedding", () => embed().Embed("hello")[0] == 5);
             request("batches", () =>
             {

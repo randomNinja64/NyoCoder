@@ -2,6 +2,8 @@ using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -16,6 +18,10 @@ namespace NyoCoder
         public long Mtime;
         public int SymbolCount;
         public int ChunkCount;
+        // Missing on older indexes, whose chunks all live in vectors.bin.
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Guid Segment;
+        [JsonIgnore] public bool Pending;
     }
 
     /// <summary>Index metadata persisted as manifest.json.</summary>
@@ -111,8 +117,11 @@ namespace NyoCoder
             return index;
         }
 
+        private DateTime _manifestTime;
+
         private void LoadFromDisk()
         {
+            _manifestTime = File.GetLastWriteTimeUtc(ManifestPath);
             try
             {
                 if (File.Exists(ManifestPath))
@@ -141,28 +150,104 @@ namespace NyoCoder
             }
             catch { Symbols = new List<SymbolEntry>(); }
 
-            try { Vectors = VectorStore.Load(VectorsPath); }
-            catch { Vectors = new VectorStore(); }
+            if (Manifest.Files.Values.Any(e => e == null) || Symbols.Count != Manifest.Files.Values.Sum(e => e.SymbolCount))
+            {
+                ClearData();
+                return;
+            }
+            // A replaced or deleted file can still have records in an older batch.
+            foreach (Guid id in Segments())
+            {
+                if (!Vectors.ReadSegment(SegmentPath(id), file =>
+                {
+                    IndexFileEntry entry;
+                    return Manifest.Files.TryGetValue(file, out entry) && entry.Segment == id && entry.ChunkCount > 0;
+                }))
+                {
+                    ClearData();
+                    return;
+                }
+            }
+            if (Vectors.Count != Manifest.Files.Values.Sum(e => e.ChunkCount))
+                ClearData();
         }
 
-        /// <summary>Persists manifest, symbol map, and (if any) vectors to disk.</summary>
-        public void Save()
+        private string SegmentPath(Guid id)
         {
-            if (!Directory.Exists(RootDir))
+            return id == Guid.Empty ? VectorsPath : Path.Combine(RootDir, "vectors-" + id.ToString("N") + ".bin");
+        }
+
+        private HashSet<Guid> Segments()
+        {
+            return new HashSet<Guid>(Manifest.Files.Values.Where(e => e.ChunkCount > 0 && !e.Pending).Select(e => e.Segment));
+        }
+
+        // Serialize commits and clears for VS instances sharing this solution.
+        private void WithIndexLock(Action work)
+        {
+            using (var gate = new Mutex(false, "NyoCoder.Index." + Path.GetFileName(RootDir)))
+            {
+                try { gate.WaitOne(); }
+                catch (AbandonedMutexException) { }
+                try { work(); }
+                finally { gate.ReleaseMutex(); }
+            }
+        }
+
+        public bool Save(bool manifestOnly = false)
+        {
+            bool saved = false;
+            WithIndexLock(() =>
+            {
+                // A newer manifest may already have retired batches we still reference.
+                if (_manifestTime != File.GetLastWriteTimeUtc(ManifestPath))
+                    return;
                 Directory.CreateDirectory(RootDir);
+                if (!manifestOnly)
+                    SaveData();
+                Manifest.SolutionKey = SolutionKey;
+                Manifest.Dimension = Vectors.Dimension;
+                Manifest.SemanticPresent = Vectors.Count > 0;
+                Manifest.LastIndexedUtc = DateTime.UtcNow;
+                AtomicFile.WriteAllBytes(ManifestPath, Encoding.UTF8.GetBytes(
+                    JsonConvert.SerializeObject(Manifest, Formatting.Indented)));
+                _manifestTime = File.GetLastWriteTimeUtc(ManifestPath);
+                if (!manifestOnly)
+                    CollectUnusedSegments();
+                saved = true;
+            });
+            return saved;
+        }
 
-            Manifest.SolutionKey = SolutionKey;
-            Manifest.Dimension = Vectors.Dimension;
-            Manifest.SemanticPresent = Vectors.Count > 0;
+        private void SaveData()
+        {
+            if (Manifest.Files.Values.Any(e => e.Pending))
+            {
+                bool compact = Segments().Count >= 32;
+                Guid id = File.Exists(VectorsPath) ? Guid.NewGuid() : Guid.Empty;
+                Vectors.Save(SegmentPath(id), v => compact || Manifest.Files[v.File].Pending);
+                foreach (var entry in Manifest.Files.Values.Where(e => e.ChunkCount > 0 && (compact || e.Pending)))
+                {
+                    entry.Segment = id;
+                    entry.Pending = false;
+                }
+            }
+            AtomicFile.WriteAllBytes(SymbolsPath, Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(Symbols)));
+        }
 
-            // Each file is swapped in whole, manifest last: if a write fails, the old
-            // manifest only makes the next run re-index what changed, whereas a new manifest
-            // over old data would mark files indexed that have no symbols or vectors.
-            Vectors.Save(VectorsPath);
-            AtomicFile.WriteAllBytes(SymbolsPath,
-                new UTF8Encoding(false).GetBytes(JsonConvert.SerializeObject(Symbols)));
-            AtomicFile.WriteAllBytes(ManifestPath,
-                new UTF8Encoding(false).GetBytes(JsonConvert.SerializeObject(Manifest, Formatting.Indented)));
+        // Only collect obsolete batches after the manifest has been swapped in.
+        private void CollectUnusedSegments()
+        {
+            var live = new HashSet<string>(Segments().Select(SegmentPath), StringComparer.OrdinalIgnoreCase);
+            foreach (string path in Directory.GetFiles(RootDir, "vectors*.bin"))
+            {
+                if (live.Contains(path) || !System.Text.RegularExpressions.Regex.IsMatch(
+                    Path.GetFileName(path), @"^vectors(-[0-9a-f]{32})?\.bin$"))
+                    continue;
+                try { File.Delete(path); }
+                catch (IOException) { } // A reader may still hold it open.
+                catch (UnauthorizedAccessException) { }
+            }
 
             // Legacy sidecar from the split symbols/references model.
             try
@@ -177,8 +262,11 @@ namespace NyoCoder
         /// <summary>Deletes all on-disk index files and clears in-memory data.</summary>
         public void Clear()
         {
-            try { if (Directory.Exists(RootDir)) Directory.Delete(RootDir, true); }
-            catch { }
+            WithIndexLock(() =>
+            {
+                if (Directory.Exists(RootDir)) Directory.Delete(RootDir, true);
+                _manifestTime = File.GetLastWriteTimeUtc(ManifestPath);
+            });
             Manifest = new IndexManifest();
             Symbols = new List<SymbolEntry>();
             Vectors = new VectorStore();

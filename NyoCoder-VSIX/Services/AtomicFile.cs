@@ -6,12 +6,19 @@ namespace NyoCoder
 {
     /// <summary>
     /// Writes beside the target, flushes to disk, then swaps it into place, so the
-    /// file is always the old or the new version, never a partial one. Saved chats
-    /// are rewritten whole after every turn: a plain overwrite cut short (VS closing
-    /// mid-save) could lose the whole chat.
+    /// file is always the old or the new version, never a partial one.
     /// </summary>
     internal static class AtomicFile
     {
+        internal static void Flush(FileStream stream)
+        {
+#if NET35
+            stream.Flush();
+#else
+            stream.Flush(true);
+#endif
+        }
+
         public static void WriteAllBytes(string path, byte[] contents)
         {
             Write(path, stream => stream.Write(contents, 0, contents.Length));
@@ -29,11 +36,7 @@ namespace NyoCoder
             using (FileStream stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 write(stream);
-#if NET35
-                stream.Flush();
-#else
-                stream.Flush(true);
-#endif
+                Flush(stream);
             }
 
             // A reader (the history list, antivirus) can hold the target open for

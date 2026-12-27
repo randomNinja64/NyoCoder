@@ -75,7 +75,7 @@ namespace NyoCoder
             {
                 CodebaseIndex index = CodebaseIndex.GetCurrent();
                 index.Clear();
-                FinalizeIndex(index, null);
+                PublishReady(index, null);
             });
         }
 
@@ -91,7 +91,11 @@ namespace NyoCoder
             Thread thread = new Thread(() =>
             {
                 try { work(); }
-                catch (Exception ex) { IndexingStatusReporter.ReportError(ex.Message); }
+                catch (Exception ex)
+                {
+                    CodebaseIndex.Invalidate(); // Discard any mutations that did not reach the manifest.
+                    IndexingStatusReporter.ReportError(ex.Message);
+                }
                 finally
                 {
                     Interlocked.Exchange(ref _running, 0);
@@ -164,6 +168,7 @@ namespace NyoCoder
             Dictionary<string, string> changedContents =
                 new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+            bool timestampsChanged = false;
             foreach (string file in files)
             {
                 done++;
@@ -198,8 +203,11 @@ namespace NyoCoder
                 if (!changed)
                 {
                     // Content identical; refresh stored mtime so the next reconcile can skip the read.
-                    if (existing != null && existing.Mtime != mtime)
+                    if (existing.Mtime != mtime)
+                    {
                         existing.Mtime = mtime;
+                        timestampsChanged = true;
+                    }
                     continue;
                 }
 
@@ -219,6 +227,13 @@ namespace NyoCoder
 
                 index.Manifest.Files[file] = BuildManifestEntry(truncated, hash, mtime, symbols.Count, chunkCount);
                 changedContents[file] = content;
+            }
+
+            if (!rechunkAll && changedContents.Count == 0 && toRemove.Count == 0
+                && (!rebuildAll || (!forceRebuild && files.Count == 0 && File.Exists(index.ManifestPath))))
+            {
+                FinishUnchanged(index, embedError, timestampsChanged);
+                return;
             }
 
             // Reference pass: only rescans files that were re-indexed (same model as RunIndexFile).
@@ -295,9 +310,24 @@ namespace NyoCoder
                 return;
             }
 
+            long mtime = SafeMtime(path);
             string content = TryReadText(path);
             if (content == null)
                 return;
+
+            string hash = CodebaseIndex.HashMd5Hex(content, lowercase: false);
+            IndexFileEntry entry;
+            if (index.Manifest.Files.TryGetValue(path, out entry) && entry != null && entry.Hash == hash
+                && (!semantic || (entry.ChunkCount > 0
+                    && index.Manifest.IndexChunkLines == ConfigHandler.GetIndexChunkLines()
+                    && index.Manifest.IndexChunkOverlap == ConfigHandler.GetIndexChunkOverlap()
+                    && index.Manifest.EmbeddingsMaxChars == ConfigHandler.GetEmbeddingsMaxChars())))
+            {
+                bool touched = entry.Mtime != mtime;
+                entry.Mtime = mtime;
+                FinishUnchanged(index, embedError, touched);
+                return;
+            }
 
             // Taken before the file's data is removed: unchanged chunks keep their vectors.
             Dictionary<string, float[]> previous = index.GetFileEmbeddingsByHash(path);
@@ -326,8 +356,7 @@ namespace NyoCoder
                 index.Manifest.EmbeddingsModel = currentModel;
             }
 
-            index.Manifest.Files[path] = BuildManifestEntry(truncated,
-                CodebaseIndex.HashMd5Hex(content, lowercase: false), SafeMtime(path), symbols.Count, chunkCount);
+            index.Manifest.Files[path] = BuildManifestEntry(truncated, hash, mtime, symbols.Count, chunkCount);
             RebuildReferencesForFile(index, path, content);
             FinalizeIndex(index, embedError);
         }
@@ -343,10 +372,22 @@ namespace NyoCoder
             FinalizeIndex(index, null);
         }
 
-        private static void FinalizeIndex(CodebaseIndex index, string error)
+        private static void FinishUnchanged(CodebaseIndex index, string error, bool touched)
         {
-            index.Manifest.LastIndexedUtc = DateTime.UtcNow;
-            index.Save();
+            if (touched)
+                FinalizeIndex(index, error, manifestOnly: true);
+            else
+                PublishReady(index, error);
+        }
+
+        private static void FinalizeIndex(CodebaseIndex index, string error, bool manifestOnly = false)
+        {
+            if (!index.Save(manifestOnly))
+            {
+                CodebaseIndex.Invalidate();
+                RequestReconcile();
+                return;
+            }
             CodebaseIndex.SetCurrent(index);
             PublishReady(index, error);
         }
@@ -527,7 +568,8 @@ namespace NyoCoder
                 Hash = truncated ? null : hash,
                 Mtime = truncated ? 0 : mtime,
                 SymbolCount = symbolCount,
-                ChunkCount = chunkCount
+                ChunkCount = chunkCount,
+                Pending = chunkCount > 0
             };
         }
 

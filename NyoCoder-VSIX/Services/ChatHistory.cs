@@ -287,12 +287,59 @@ namespace NyoCoder
             root["messages"] = messages;
 
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            AtomicFile.WriteAllBytes(path, new UTF8Encoding(false).GetBytes(root.ToString(Formatting.Indented) + "\n"));
+            byte[] json = Encoding.UTF8.GetBytes(root.ToString(Formatting.Indented) + "\n");
+            if (File.Exists(path))
+            {
+                try { if (TryAppend(path, json)) return; }
+                catch (IOException) { } // A reader may deny writes. Atomic replacement retries.
+            }
+            AtomicFile.WriteAllBytes(path, json);
+        }
+
+        // Only append when the entire old transcript, except its closing brackets,
+        // matches. Compaction, title edits and foreign formats use atomic replacement.
+        private static readonly string ChatFooter = Environment.NewLine + "  ]" + Environment.NewLine + "}\n";
+        private static readonly byte[] Footer = Encoding.ASCII.GetBytes(ChatFooter);
+
+        private static bool TryAppend(string path, byte[] json)
+        {
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+            {
+                if (file.Length < Footer.Length || file.Length > json.Length)
+                    return false;
+                int end = (int)file.Length;
+                int split = end - Footer.Length;
+                byte[] buffer = new byte[8192];
+                for (int pos = 0; pos < end;)
+                {
+                    int n = file.Read(buffer, 0, Math.Min(buffer.Length, end - pos));
+                    if (n == 0) return false;
+                    for (int i = 0; i < n; i++, pos++)
+                        if (buffer[i] != (pos < split ? json[pos] : Footer[pos - split]))
+                            return false;
+                }
+                if (end == json.Length)
+                    return true;
+                if (json[split] != ',')
+                    return false;
+
+                // Stage the tail beyond the old, complete JSON object. Flush before
+                // connecting it so a killed CLI leaves the previous object readable.
+                file.Write(json, end, json.Length - end);
+                AtomicFile.Flush(file);
+                file.Position = split;
+                file.Write(json, split, Footer.Length);
+                AtomicFile.Flush(file);
+                return true;
+            }
         }
 
         public static ChatSessionData Load(string path)
         {
-            JObject root = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
+            // A stopped append may have staged bytes beyond the previous closing brackets.
+            string json = File.ReadAllText(path, Encoding.UTF8);
+            int end = json.IndexOf(ChatFooter, StringComparison.Ordinal);
+            JObject root = JObject.Parse(end < 0 ? json : json.Substring(0, end + ChatFooter.Length));
             ChatSessionData chat = new ChatSessionData
             {
                 Title = (string)root["title"],

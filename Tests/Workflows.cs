@@ -37,7 +37,7 @@ namespace NyoCoder
                 });
                 Check("workspace.search_empty", () => CodebaseSearchTool.Search("", out int code).Contains("required") && code != 0);
                 ConfigHandler.SetIndexingMode(IndexingMode.Symbol);
-                foreach (string scenario in new[] { "first", "update", "remove", "restart", "clear", "search" })
+                foreach (string scenario in new[] { "first", "unchanged", "update", "remove", "restart", "clear", "search" })
                     Check("indexer." + scenario, () =>
                     {
                         string folder = Directory.CreateDirectory(Path.Combine(dir, scenario)).FullName;
@@ -49,6 +49,18 @@ namespace NyoCoder
                         Equal("Widget", index.Symbols.Single().Name, "first pass");
                         switch (scenario)
                         {
+                            case "unchanged":
+                                File.SetLastWriteTimeUtc(index.SymbolsPath, DateTime.UtcNow.AddDays(-1));
+                                DateTime symbols = File.GetLastWriteTimeUtc(index.SymbolsPath);
+                                DateTime manifest = File.GetLastWriteTimeUtc(index.ManifestPath);
+                                WaitForIndex(CodebaseIndexer.RequestReconcile);
+                                WaitForIndex(() => CodebaseIndexer.RequestIndexFile(path));
+                                True(File.GetLastWriteTimeUtc(index.ManifestPath) == manifest, "unchanged manifest");
+                                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(2));
+                                WaitForIndex(() => CodebaseIndexer.RequestIndexFile(path));
+                                var reloaded = CodebaseIndex.LoadFor(folder, index.SolutionKey);
+                                return File.GetLastWriteTimeUtc(index.SymbolsPath) == symbols &&
+                                    reloaded.Manifest.Files[path].Mtime == File.GetLastWriteTimeUtc(path).Ticks;
                             case "update":
                                 File.WriteAllText(path, "public class Replacement {}");
                                 WaitForIndex(() => CodebaseIndexer.RequestIndexFile(path));
@@ -62,7 +74,7 @@ namespace NyoCoder
                                 return CodebaseIndex.GetCurrent().Symbols.Single().Name == "Widget";
                             case "clear":
                                 WaitForIndex(CodebaseIndexer.RequestClearIndex);
-                                return !CodebaseIndex.GetCurrent().Symbols.Any();
+                                return !File.Exists(index.ManifestPath) && !CodebaseIndex.GetCurrent().Symbols.Any();
                             case "search":
                                 return CodebaseSearchTool.Search("Widget", out int code).Contains("Widget.cs") && code == 0;
                             default:

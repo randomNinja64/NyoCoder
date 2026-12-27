@@ -185,6 +185,30 @@ namespace NyoCoder
                     saved.Messages[0].Context == "context" && saved.Messages[1].ToolCalls.Single().Name == "read_file" &&
                     saved.Messages[2].ToolCallId == "call" && saved.Messages[2].Content == "reply";
             });
+            Check("history.incremental", () =>
+            {
+                string path = ChatHistory.NewSessionPath(root);
+                var chat = new ChatSessionData { Title = "saved" };
+                chat.Messages.Add(new Message("user", new string('x', 9000)));
+                ChatHistory.Save(path, chat);
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+                var time = File.GetLastWriteTimeUtc(path);
+                ChatHistory.Save(path, chat);
+                True(File.GetLastWriteTimeUtc(path) == time, "identical save skipped");
+                using (var reader = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    long length = reader.Length;
+                    chat.Messages.Add(new Message("assistant", "reply"));
+                    ChatHistory.Save(path, chat);
+                    True(reader.Length > length, "same file grew");
+                }
+                True(JObject.Parse(File.ReadAllText(path))["messages"].Count() == 2, "complete JSON");
+                File.AppendAllText(path, "partial next turn");
+                True(ChatHistory.Load(path).Messages.Count == 2, "recover staged append");
+                chat.Messages[0].Content = "edited";
+                ChatHistory.Save(path, chat);
+                return ChatHistory.Load(path).Messages[0].Content == "edited";
+            });
             Check("history.list_and_overwrite", () =>
             {
                 string path = ChatHistory.NewSessionPath(root + "list");
@@ -249,12 +273,55 @@ namespace NyoCoder
                 var data = CodebaseIndex.LoadFor(root, Guid.NewGuid().ToString());
                 data.AddSymbols(SymbolExtractor.Extract("a.cs", "class Widget {}"));
                 data.AddChunk(Vector("a.cs", 1, 0));
+                data.Manifest.Files["a.cs"] = new IndexFileEntry { SymbolCount = 1, ChunkCount = 1, Pending = true };
                 return data;
             };
             Check("index.symbol", () => index().SearchSymbols("widget", 1).Single().Name == "Widget");
             Check("index.semantic", () => index().SearchSemantic(q, 1).Single().Chunk.File == "a.cs");
             Check("index.reuse", () => index().GetFileEmbeddingsByHash("a.cs")["a.cs"][0] == 1);
             Check("index.remove", () => { var i = index(); i.RemoveFileData("a.cs"); return !i.Symbols.Any() && !i.SearchSemantic(q, 1).Any(); });
+            Check("index.incremental", () =>
+            {
+                var i = CodebaseIndex.LoadFor(root, Guid.NewGuid().ToString());
+                Action<string, int> put = (file, x) =>
+                {
+                    i.RemoveFileData(file);
+                    i.AddChunk(Vector(file, x, 1));
+                    i.Manifest.Files[file] = new IndexFileEntry { ChunkCount = 1, Pending = true };
+                };
+                put("a.cs", 1);
+                put("b.cs", 2);
+                True(i.Save(), "base");
+                File.SetLastWriteTimeUtc(i.VectorsPath, DateTime.UtcNow.AddDays(-1));
+                DateTime time = File.GetLastWriteTimeUtc(i.VectorsPath);
+                var stale = CodebaseIndex.LoadFor(root, i.SolutionKey);
+                put("a.cs", 3);
+                True(i.Save(), "delta");
+                True(!stale.Save(), "stale writer rejected");
+                True(File.GetLastWriteTimeUtc(i.VectorsPath) == time, "base unchanged");
+                i = CodebaseIndex.LoadFor(root, i.SolutionKey);
+                True(i.Vectors.Count == 2 && i.Vectors.GetByFile("a.cs").Single().Embedding[0] == 3, "replaced");
+                i.RemoveFileData("a.cs");
+                True(i.Save(), "delete");
+                i = CodebaseIndex.LoadFor(root, i.SolutionKey);
+                True(i.Vectors.Count == 1 && !i.Vectors.GetByFile("a.cs").Any(), "no resurrection");
+                True(Directory.GetFiles(i.RootDir, "vectors*.bin").Length == 1, "collected obsolete batch");
+                File.WriteAllText(i.VectorsPath, "bad");
+                return !CodebaseIndex.LoadFor(root, i.SolutionKey).HasIndex;
+            });
+            Check("index.batch_limit", () =>
+            {
+                var i = CodebaseIndex.LoadFor(root, Guid.NewGuid().ToString());
+                for (int n = 0; n < 33; n++)
+                {
+                    string file = n + ".cs";
+                    i.AddChunk(Vector(file, n, 1));
+                    i.Manifest.Files[file] = new IndexFileEntry { ChunkCount = 1, Pending = true };
+                    True(i.Save(), "commit");
+                }
+                return Directory.GetFiles(i.RootDir, "vectors*.bin").Length == 1 &&
+                    CodebaseIndex.LoadFor(root, i.SolutionKey).Vectors.Count == 33;
+            });
             Check("index.restart", () =>
             {
                 var i = index();

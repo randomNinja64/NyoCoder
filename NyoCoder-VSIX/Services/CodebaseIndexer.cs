@@ -159,6 +159,7 @@ namespace NyoCoder
             foreach (string key in index.Manifest.Files.Keys)
                 if (!currentSet.Contains(key))
                     toRemove.Add(key);
+            var previousSymbols = rebuildAll ? null : new List<SymbolEntry>(index.Symbols);
             foreach (string key in toRemove)
                 index.RemoveFileData(key);
 
@@ -236,24 +237,8 @@ namespace NyoCoder
                 return;
             }
 
-            // Reference pass: only rescans files that were re-indexed (same model as RunIndexFile).
-            // Full rebuild still scans every indexed file, but uses preloaded content — no second read.
-            if (rebuildAll || changedContents.Count > 0)
-            {
-                IndexingStatusReporter.ReportProgress(total, total, "References");
-                if (rebuildAll)
-                {
-                    ScanReferences(index, index.Manifest.Files.Keys, clearAllCallers: true,
-                        preloaded: changedContents);
-                }
-                else
-                {
-                    foreach (string file in changedContents.Keys)
-                        index.RemoveCallersFromFile(file);
-                    ScanReferences(index, changedContents.Keys, clearAllCallers: false,
-                        preloaded: changedContents);
-                }
-            }
+            IndexingStatusReporter.ReportProgress(total, total, "References");
+            RefreshReferences(index, previousSymbols, changedContents);
 
             // Embed all collected chunks in one pass.
             if (semantic)
@@ -331,6 +316,7 @@ namespace NyoCoder
 
             // Taken before the file's data is removed: unchanged chunks keep their vectors.
             Dictionary<string, float[]> previous = index.GetFileEmbeddingsByHash(path);
+            var previousSymbols = new List<SymbolEntry>(index.Symbols);
             List<SymbolEntry> symbols = AddFileSymbols(index, path, content, removeExisting: true);
 
             int chunkCount = 0;
@@ -357,7 +343,8 @@ namespace NyoCoder
             }
 
             index.Manifest.Files[path] = BuildManifestEntry(truncated, hash, mtime, symbols.Count, chunkCount);
-            RebuildReferencesForFile(index, path, content);
+            RefreshReferences(index, previousSymbols,
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { path, content } });
             FinalizeIndex(index, embedError);
         }
 
@@ -368,7 +355,9 @@ namespace NyoCoder
             if (!index.Manifest.Files.ContainsKey(path))
                 return;
 
+            var previousSymbols = new List<SymbolEntry>(index.Symbols);
             index.RemoveFileData(path);
+            RefreshReferences(index, previousSymbols, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
             FinalizeIndex(index, null);
         }
 
@@ -436,41 +425,75 @@ namespace NyoCoder
             return symbols;
         }
 
-        private static void RebuildReferencesForFile(CodebaseIndex index, string file, string content)
+        private static void RefreshReferences(CodebaseIndex index, List<SymbolEntry> previousSymbols,
+            Dictionary<string, string> changedContents)
         {
-            index.RemoveCallersFromFile(file);
-            Dictionary<string, string> preloaded = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            preloaded[file] = content;
-            ScanReferences(index, new[] { file }, clearAllCallers: false, preloaded: preloaded);
-        }
+            var all = SymbolReferenceExtractor.BuildTables(index.Symbols);
+            var affected = new List<SymbolEntry>();
+            if (previousSymbols != null)
+            {
+                var previous = SymbolReferenceExtractor.BuildTables(previousSymbols);
+                foreach (var pair in all.ByName)
+                {
+                    List<SymbolEntry> old;
+                    var current = pair.Value;
+                    if (previous.ByName.TryGetValue(pair.Key, out old) && SameDefinitions(old, current))
+                    {
+                        for (int i = 0; i < current.Count; i++)
+                        {
+                            if (current[i] == old[i] || old[i].Callers == null)
+                                continue;
+                            // Detached symbols missed cleanup for later edits in this batch.
+                            current[i].Callers = old[i].Callers.FindAll(c =>
+                                c != null && c.File != null && !changedContents.ContainsKey(c.File));
+                        }
+                    }
+                    else
+                    {
+                        // A new or removed candidate can redirect uses in unchanged files.
+                        foreach (var symbol in current)
+                            symbol.Callers = null;
+                        if (!all.SkippedNames.Contains(pair.Key))
+                            affected.AddRange(current);
+                    }
+                }
 
-        private static void ScanReferences(
-            CodebaseIndex index,
-            IEnumerable<string> files,
-            bool clearAllCallers,
-            Dictionary<string, string> preloaded = null)
-        {
-            if (clearAllCallers)
-                index.ClearAllCallers();
+            }
 
-            SymbolReferenceExtractor.SymbolIndexTables tables =
-                SymbolReferenceExtractor.BuildTables(index.Symbols);
-            Dictionary<string, int> refCounts = clearAllCallers
-                ? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-                : index.BuildCallerCounts();
-
+            var changedNames = SymbolReferenceExtractor.BuildTables(affected);
+            var refCounts = index.BuildCallerCounts();
+            IEnumerable<string> files = previousSymbols == null || affected.Count > 0
+                ? (IEnumerable<string>)index.Manifest.Files.Keys : changedContents.Keys;
             foreach (string file in files)
             {
-                string content = null;
-                if (preloaded != null)
-                    preloaded.TryGetValue(file, out content);
-                if (content == null)
+                string content;
+                var tables = all;
+                if (!changedContents.TryGetValue(file, out content))
+                {
+                    tables = previousSymbols == null ? all : changedNames;
                     content = TryReadText(file);
+                }
                 if (content == null)
                     continue;
 
                 SymbolReferenceExtractor.ScanFile(file, content, tables, refCounts);
             }
+        }
+
+        // The resolver groups by name and breaks ties in candidate order. Line shifts
+        // only affect same-file references, which are always rescanned on an edit.
+        private static bool SameDefinitions(List<SymbolEntry> old, List<SymbolEntry> current)
+        {
+            if (old.Count != current.Count)
+                return false;
+            for (int i = 0; i < old.Count; i++)
+            {
+                if (!string.Equals(old[i].File, current[i].File, StringComparison.OrdinalIgnoreCase)
+                    || old[i].Kind != current[i].Kind
+                    || (old.Count > 1 && old[i].Signature != current[i].Signature))
+                    return false;
+            }
+            return true;
         }
 
         /// <summary>

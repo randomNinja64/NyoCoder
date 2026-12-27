@@ -37,6 +37,50 @@ namespace NyoCoder
                 });
                 Check("workspace.search_empty", () => CodebaseSearchTool.Search("", out int code).Contains("required") && code != 0);
                 ConfigHandler.SetIndexingMode(IndexingMode.Symbol);
+                foreach (bool reconcile in new[] { false, true })
+                    Run("indexer.callers_" + (reconcile ? "reconcile" : "save"), () =>
+                    {
+                        string folder = Directory.CreateDirectory(Path.Combine(dir, "callers" + reconcile)).FullName;
+                        string solutionPath = Path.Combine(folder, "Test.sln");
+                        EditorService.Host.Solution.FullName = solutionPath;
+                        string definition = Path.Combine(folder, "Widget.cs");
+                        string caller = Path.Combine(folder, "Consumer.cs");
+                        File.WriteAllText(caller, "Widget first;\nReplacement second;");
+                        File.WriteAllText(definition, "public class Widget {}");
+                        WaitForIndex(CodebaseIndexer.RequestFullIndex);
+
+                        void AssertCaller(string name, int line)
+                        {
+                            var symbol = CodebaseIndex.LoadFor(folder, solutionPath).Symbols.Single(s => s.Name == name);
+                            Equal(1, symbol.Callers?.Count ?? 0, name + " caller count");
+                            Equal(caller, symbol.Callers.Single().File, name + " caller file");
+                            Equal(line, symbol.Callers.Single().Line, name + " caller line");
+                        }
+                        void Update(string source, int minutes)
+                        {
+                            File.WriteAllText(definition, source);
+                            File.SetLastWriteTimeUtc(definition, DateTime.UtcNow.AddMinutes(minutes));
+                            if (reconcile) WaitForIndex(CodebaseIndexer.RequestReconcile);
+                            else WaitForIndex(() => CodebaseIndexer.RequestIndexFile(definition));
+                        }
+
+                        AssertCaller("Widget", 1);
+                        Update("\npublic class Widget {}", 1);
+                        AssertCaller("Widget", 1);
+                        Update("public class Replacement {}", 2);
+                        AssertCaller("Replacement", 2);
+
+                        // A local definition takes precedence until its file is removed.
+                        File.WriteAllText(caller, "public class Replacement {}\nReplacement second;");
+                        WaitForIndex(() => CodebaseIndexer.RequestIndexFile(caller));
+                        var candidates = CodebaseIndex.LoadFor(folder, solutionPath).Symbols;
+                        Equal(0, candidates.Single(s => s.File == definition).Callers?.Count ?? 0, "redirected caller");
+                        Equal(1, candidates.Single(s => s.File == caller).Callers.Count, "local caller");
+                        File.Delete(definition);
+                        if (reconcile) WaitForIndex(CodebaseIndexer.RequestReconcile);
+                        else WaitForIndex(() => CodebaseIndexer.RequestRemoveFile(definition));
+                        AssertCaller("Replacement", 2);
+                    });
                 foreach (string scenario in new[] { "first", "unchanged", "update", "remove", "restart", "clear", "search" })
                     Check("indexer." + scenario, () =>
                     {

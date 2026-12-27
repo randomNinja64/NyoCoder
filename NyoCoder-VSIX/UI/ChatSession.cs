@@ -55,7 +55,16 @@ namespace NyoCoder
         public MessageDispatcher MessageDispatcher { get; set; }
 
         /// <summary>The chat's client, or null for a new chat before its first message.</summary>
-        public LLMClient Client { get; set; }
+        public LLMClient Client
+        {
+            get { return _client; }
+            set
+            {
+                _client = value;
+                if (value != null) value.ImageReceived = AppendImage;
+            }
+        }
+        private LLMClient _client;
 
         /// <summary>True while a reply runs, or a load or reset is in progress.</summary>
         public bool IsRunning
@@ -86,6 +95,7 @@ namespace NyoCoder
 
         /// <summary>The image attached to the next message (base64), or null.</summary>
         public string AttachedImage { get; set; }
+        public string AttachedImageMime { get; set; }
 
         /// <summary>The attach button's tooltip for <see cref="AttachedImage"/>.</summary>
         public string AttachedImageTip { get; set; }
@@ -270,6 +280,20 @@ namespace NyoCoder
             ChatTurn turn = AddTurn();
             turn.AppendText(text);
             turn.Complete();
+        }
+
+        internal void AppendImage(string base64)
+        {
+            if (string.IsNullOrEmpty(base64)) return;
+            EditorService.InvokeOnUIThread(() =>
+            {
+                StartOutputBlockInternal();
+                ChatTurn turn = AddTurn();
+                turn.SetImage(base64);
+                turn.Complete();
+                Action handler = OutputAppended;
+                if (handler != null) handler();
+            }, _dispatcher);
         }
 
         private ChatTurn AddTurn()

@@ -113,6 +113,7 @@ namespace NyoCoder
                         }
 
                         // Seed with pre-plan conversation
+                        stepClient.ImageReceived = _mainClient.ImageReceived;
                         stepClient.Conversation = prePlanConversation.ConvertAll(m => m.Clone());
 
                         // Reset step token tracking to pre-plan context size BEFORE printing step header

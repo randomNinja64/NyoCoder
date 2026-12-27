@@ -271,6 +271,7 @@ namespace NyoCoder
 
         public static void Save(string path, ChatSessionData chat)
         {
+            LLMClient.LimitImages(chat.Messages, ConfigHandler.MaxContextImages);
             JArray messages = new JArray();
             foreach (LLMClient.ChatMessage message in chat.Messages)
                 messages.Add(MessageToJson(message));
@@ -302,6 +303,9 @@ namespace NyoCoder
             JArray messages = root["messages"] as JArray ?? new JArray();
             foreach (JObject obj in messages)
                 chat.Messages.Add(MessageFromJson(obj));
+            LLMClient.LimitImages(chat.Messages, ConfigHandler.MaxContextImages);
+            foreach (LLMClient.ChatMessage message in chat.Messages)
+                message.Image = ImageEncoder.Prepare(message.Image, ref message.ImageMime, ref message.Content);
             return chat;
         }
 
@@ -347,8 +351,8 @@ namespace NyoCoder
                 (string)obj["role"] ?? string.Empty, (string)obj["content"] ?? string.Empty);
             message.Context = (string)obj["context"];
             message.ToolCallId = (string)obj["tool_call_id"];
-            message.Image = (string)obj["image"];
             message.ImageMime = (string)obj["image_mime"];
+            message.Image = (string)obj["image"];
 
             JArray calls = obj["tool_calls"] as JArray;
             if (calls != null)

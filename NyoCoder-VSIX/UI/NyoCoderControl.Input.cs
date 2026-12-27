@@ -116,7 +116,7 @@ namespace NyoCoder
 
             Microsoft.Win32.OpenFileDialog openFileDialog = new Microsoft.Win32.OpenFileDialog
             {
-                Filter = "Image files (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp|All files (*.*)|*.*",
+                Filter = "Image Files|*.png;*.jpg;*.jpeg;*.gif",
                 Title = "Select an image to attach"
             };
 
@@ -126,10 +126,13 @@ namespace NyoCoder
                 {
                     string imagePath = openFileDialog.FileName;
                     
-                    // Read the image file and convert to base64
-                    byte[] imageBytes = File.ReadAllBytes(imagePath);
-                    _session.AttachedImage = Convert.ToBase64String(imageBytes);
-                    
+                    string mime;
+                    string error = null;
+                    string image = ImageEncoder.ReadFile(imagePath, out mime, ref error);
+                    if (image == null) throw new InvalidDataException(error);
+                    _session.AttachedImage = image;
+                    _session.AttachedImageMime = mime;
+
                     // Update tooltip to show image is attached
                     _session.AttachedImageTip = "Image attached: " + Path.GetFileName(imagePath);
                     AttachImageButton.ToolTip = _session.AttachedImageTip;
@@ -162,6 +165,7 @@ namespace NyoCoder
 
             // Clear the attached image
             _session.AttachedImage = null;
+            _session.AttachedImageMime = null;
             _session.AttachedImageTip = null;
             AttachImageButton.ToolTip = null;
         }
@@ -187,7 +191,8 @@ namespace NyoCoder
         private void SubmitInputMessage()
         {
             string message = InputBox.Text.Trim();
-            if (TextNormalization.IsNullOrWhiteSpace(message))
+            if (TextNormalization.IsNullOrWhiteSpace(message)
+                && (_session.IsRunning || string.IsNullOrEmpty(_session.AttachedImage)))
                 return;
 
             if (_session.IsRunning)
@@ -239,6 +244,7 @@ namespace NyoCoder
 
             // Get attached image before clearing
             string attachedImage = session.AttachedImage;
+            string imageMime = session.AttachedImageMime;
 
             // Clear attached image and reset button (setting IsChecked=false fires AttachImageButton_Unchecked)
             AttachImageButton.IsChecked = false;
@@ -264,12 +270,9 @@ namespace NyoCoder
             session.Used = true;
             NameChatFrom(session, message);
 
-            string userMessageDisplay = message;
-            if (!string.IsNullOrEmpty(attachedImage))
-                userMessageDisplay += " [Image attached]";
-
             session.StartOutputBlock();
-            session.AppendLine("User: " + userMessageDisplay);
+            session.AppendLine("User: " + message);
+            session.AppendImage(attachedImage);
 
             session.Context.Stop.Reset();
 
@@ -277,7 +280,7 @@ namespace NyoCoder
             try { if (package != null) package.SaveAllOpenFiles(); } catch { }
 
             var builtMessage = session.MessageDispatcher.BuildUserMessage(message, isNewSession);
-            session.MessageDispatcher.RunConversation(builtMessage, attachedImage, llmClient, modeId, isNewSession);
+            session.MessageDispatcher.RunConversation(builtMessage, attachedImage, imageMime, llmClient, modeId, isNewSession);
         }
 
     }

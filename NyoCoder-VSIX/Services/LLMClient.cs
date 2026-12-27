@@ -7,6 +7,8 @@ namespace NyoCoder
 {
 public partial class LLMClient
 {
+    internal Action<string> ImageReceived { get; set; }
+
     private readonly string llmEndpoint;
     private readonly string apiKey;
     private readonly string model;
@@ -138,7 +140,8 @@ public partial class LLMClient
         Func<string> dequeueSteerMessage = null,
         Action startBlock = null,
         string context = null,
-        bool offerBackground = false)
+        bool offerBackground = false,
+        string imageMime = null)
     {
         FilesModifiedThisTurn = false;
         _offerBackground = offerBackground;
@@ -155,7 +158,8 @@ public partial class LLMClient
             Role = "user",
             Content = userMessage,
             Context = context,
-            Image = image
+            Image = image,
+            ImageMime = imageMime
         };
         this.Conversation.Add(userMsg);
 
@@ -401,6 +405,7 @@ public partial class LLMClient
                         ConsecutiveToolFailures.Record(
                             ref consecutiveFailedToolCalls, maxConsecutiveFailedToolCalls, ran, exitCode);
 
+                        toolImage = ImageEncoder.Prepare(toolImage, ref toolImageMime, ref toolContent);
                         ChatMessage toolMsg = new ChatMessage
                         {
                             Role = "tool",
@@ -427,6 +432,8 @@ public partial class LLMClient
                                 outputCallback("[tool output]\n" + (toolContent ?? "").TrimEnd() + "\n[/tool output]\n");
                             }
                         }
+                        if (toolImage != null && ImageReceived != null)
+                            ImageReceived(toolImage);
                     }
                     finally
                     {
@@ -647,6 +654,7 @@ public partial class LLMClient
         foreach (BackgroundJobs.Result result in results)
         {
             string block = BackgroundJobs.ResultText(result);
+            result.Image = ImageEncoder.Prepare(result.Image, ref result.ImageMime, ref block);
             if (joined.Length > 0)
                 joined.Append("\n\n");
             joined.Append(block);
@@ -662,6 +670,8 @@ public partial class LLMClient
                     ? "[tool output]\nExit Code: " + result.ExitCode + "\n"
                     : "[tool output]\n" + block.TrimEnd() + "\n[/tool output]\n");
             }
+            if (result.Image != null && ImageReceived != null)
+                ImageReceived(result.Image);
         }
 
         string msg;
@@ -683,6 +693,25 @@ public partial class LLMClient
         message.Content = joined.ToString();
         this.Conversation.Add(message);
         return true;
+    }
+
+    // Returns whether the context contains images. Live previews retain their own references.
+    internal static bool LimitImages(List<ChatMessage> messages, int limit)
+    {
+        int images = 0;
+        for (int i = messages.Count - 1; i >= 0; i--)
+        {
+            ChatMessage message = messages[i];
+            if (string.IsNullOrEmpty(message.Image)) continue;
+            images++;
+            if (limit <= 0 || images <= limit) continue;
+
+            message.Image = null;
+            message.ImageMime = null;
+            const string note = "[Image removed]";
+            message.Content = string.IsNullOrEmpty(message.Content) ? note : message.Content + "\n" + note;
+        }
+        return images > 0;
     }
 
     private static bool IsRole(ChatMessage message, string role)

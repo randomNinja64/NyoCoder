@@ -170,6 +170,7 @@ namespace NyoCoder
         internal void RunConversation(
             BuiltUserMessage builtMessage,
             string attachedImage,
+            string imageMime,
             LLMClient llmClient,
             string modeId,
             bool isNewSession)
@@ -204,6 +205,7 @@ namespace NyoCoder
                         dequeueSteerMessage: _steerer.TryDequeue,
                         startBlock: _startBlock,
                         context: context,
+                        imageMime: imageMime,
                         offerBackground: true
                     );
 

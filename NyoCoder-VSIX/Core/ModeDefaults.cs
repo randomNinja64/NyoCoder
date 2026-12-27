@@ -82,6 +82,7 @@ namespace NyoCoder
             "grep_search",
             "run_web_search",
             "read_website",
+            "get_image",
             "view_skill",
             "ask_user_question",
             "write_file",

@@ -184,6 +184,15 @@ public static class ToolHandler
                         return true;
                     }
 
+                case "get_image":
+                    {
+                        string url = GetRequiredArg(args, "URL");
+                        string output = DownloadFileTool.GetImage(url, out imageBase64, out imageMime);
+                        exitCode = 0;
+                        toolContent = FormatCommandResult("get image: " + url, output, exitCode);
+                        return true;
+                    }
+
                 case "download_file":
                     {
                         string filename = GetRequiredArg(args, "filename");

@@ -163,6 +163,16 @@ namespace NyoCoder
 			SetConfigValue("autoRag", value ? "1" : "0");
 		}
 
+		public static int MaxContextImages
+		{
+			get
+			{
+				int value = GetConfigInt("maxContextImages", 4);
+				return value < 0 ? 4 : value;
+			}
+			set { SetConfigValue("maxContextImages", value.ToString()); }
+		}
+
 		/// <summary>Chats kept per workspace, oldest deleted first; 0 turns history off.</summary>
 		public static int GetChatHistoryLimit()
 		{
@@ -792,7 +802,7 @@ namespace NyoCoder
 					"apiKey", "llmserver", "model", "reasoningeffort");
 				AppendSection(lines, ref firstSection, "Context", config, written,
 					"autoRag", "chatHistoryLimit", "chatTitlesByModel", "contextWindowSize", "maxFileContentLength",
-					"maxOpenFilesInContext", "maxReadLines");
+					"maxContextImages", "maxOpenFilesInContext", "maxReadLines");
 				AppendSection(lines, ref firstSection, "Appearance", config, written,
 					"markdownparsing", "thinkingdisplay", "toolcalldisplay", "tooloutputdisplay");
 				AppendSection(lines, ref firstSection, "Indexing", config, written,

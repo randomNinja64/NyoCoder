@@ -11,7 +11,7 @@ using Microsoft.VisualStudio.Shell;
 namespace NyoCoder
 {
     /// <summary>
-    /// Text-backed chat output with a releasable document and per-block display state.
+    /// Text or image chat output with a releasable document and per-block display state.
     /// </summary>
     public partial class ChatTurn
     {
@@ -34,6 +34,8 @@ namespace NyoCoder
 
         private readonly List<ContentRecord> _content = new List<ContentRecord>();
         private FlowDocument _document;
+        private string _image;
+
         private ContentRecord _restoringRecord;
         private bool _restoring;
         private bool _completed;
@@ -50,6 +52,11 @@ namespace NyoCoder
                 if (_document == null)
                 {
                     _document = CreateDocument();
+                    if (_image != null)
+                    {
+                        RenderImage();
+                        return _document;
+                    }
                     MarkdownProcessedBlockCount = 0;
                     _restoring = true;
                     try
@@ -102,6 +109,7 @@ namespace NyoCoder
 
         public void ProcessMarkdown()
         {
+            if (_image != null) return;
             _markdown = true;
             if (_document != null)
                 MarkdownHandler.ProcessMarkdown(_document, ref MarkdownProcessedBlockCount);
@@ -153,6 +161,18 @@ namespace NyoCoder
         public ChatTurn()
         {
             _document = CreateDocument();
+        }
+
+        internal void SetImage(string base64)
+        {
+            _image = base64;
+            _hasContent = true;
+            RenderImage();
+        }
+
+        private void RenderImage()
+        {
+            _document.Blocks.Add(new BlockUIContainer(ImagePreview.Create(_image)));
         }
 
         public void AppendText(string text)

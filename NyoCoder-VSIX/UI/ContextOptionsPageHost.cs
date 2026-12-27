@@ -14,6 +14,8 @@ namespace NyoCoder
         private TextBox txtMaxFileContentLength;
         private Label lblMaxOpenFilesInContext;
         private TextBox txtMaxOpenFilesInContext;
+        private Label lblMaxContextImages;
+        private TextBox txtMaxContextImages;
         private Label lblChatHistoryLimit;
         private TextBox txtChatHistoryLimit;
         private CheckBox chkChatTitlesByModel;
@@ -60,6 +62,13 @@ namespace NyoCoder
             this.txtMaxOpenFilesInContext = new TextBox();
             this.txtMaxOpenFilesInContext.Anchor = AnchorStyles.Left | AnchorStyles.Right;
 
+            this.lblMaxContextImages = new Label();
+            this.lblMaxContextImages.AutoSize = true;
+            this.lblMaxContextImages.Text = "Maximum Images in Context (per chat, 0 = no limit)";
+
+            this.txtMaxContextImages = new TextBox();
+            this.txtMaxContextImages.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+
             this.lblChatHistoryLimit = new Label();
             this.lblChatHistoryLimit.AutoSize = true;
             this.lblChatHistoryLimit.Text = "Number of Recent Chat Sessions to Keep (per solution, 0 to disable):";
@@ -81,6 +90,8 @@ namespace NyoCoder
             AddRow(this.lblMaxOpenFilesInContext, new Padding(0, 0, 0, 4), true);
             AddRow(this.txtMaxOpenFilesInContext, new Padding(0, 0, 0, 12), false);
             AddRow(this.chkAutoRag, new Padding(0, 0, 0, 12), true);
+            AddRow(this.lblMaxContextImages, new Padding(0, 0, 0, 4), true);
+            AddRow(this.txtMaxContextImages, new Padding(0, 0, 0, 12), false);
             AddRow(this.lblChatHistoryLimit, new Padding(0, 0, 0, 4), true);
             AddRow(this.txtChatHistoryLimit, new Padding(0, 0, 0, 12), false);
             AddRow(this.chkChatTitlesByModel, new Padding(0, 0, 0, 0), true);
@@ -148,6 +159,18 @@ namespace NyoCoder
             set { txtMaxOpenFilesInContext.Text = value.ToString(); }
         }
 
+        public int MaxContextImages
+        {
+            get
+            {
+                int result;
+                if (int.TryParse(txtMaxContextImages.Text, out result) && result >= 0)
+                    return result;
+                return 4;
+            }
+            set { txtMaxContextImages.Text = value.ToString(); }
+        }
+
         public int ChatHistoryLimit
         {
             get
@@ -173,6 +196,7 @@ namespace NyoCoder
             MaxReadLines = ConfigHandler.MaxReadLines;
             MaxFileContentLength = ConfigHandler.MaxFileContentLength;
             MaxOpenFilesInContext = ConfigHandler.MaxOpenFilesInContext;
+            MaxContextImages = ConfigHandler.MaxContextImages;
             ChatHistoryLimit = ConfigHandler.GetChatHistoryLimit();
             ChatTitlesByModel = ConfigHandler.GetChatTitlesByModel();
         }
@@ -184,6 +208,7 @@ namespace NyoCoder
             ConfigHandler.SetMaxReadLines(MaxReadLines);
             ConfigHandler.SetMaxFileContentLength(MaxFileContentLength);
             ConfigHandler.SetMaxOpenFilesInContext(MaxOpenFilesInContext);
+            ConfigHandler.MaxContextImages = MaxContextImages;
             ConfigHandler.SetChatHistoryLimit(ChatHistoryLimit);
             ConfigHandler.SetChatTitlesByModel(ChatTitlesByModel);
         }

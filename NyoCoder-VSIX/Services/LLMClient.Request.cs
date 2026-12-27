@@ -70,7 +70,7 @@ public partial class LLMClient
 
             msgObj["tool_calls"] = toolCallsArray;
         }
-        else if (msg.Image != null && !IsRole(msg, "tool"))
+        else if (!string.IsNullOrEmpty(msg.Image) && !IsRole(msg, "tool"))
         {
             JArray contentArray = new JArray();
 
@@ -82,17 +82,7 @@ public partial class LLMClient
                 contentArray.Add(textPart);
             }
 
-            if (!string.IsNullOrEmpty(msg.Image))
-                contentArray.Add(ImagePart(msg.Image, msg.ImageMime));
-
-            if (contentArray.Count == 0)
-            {
-                JObject emptyText = new JObject();
-                emptyText["type"] = "text";
-                emptyText["text"] = "";
-                contentArray.Add(emptyText);
-            }
-
+            contentArray.Add(ImagePart(msg.Image, msg.ImageMime));
             msgObj["content"] = contentArray;
         }
         else
@@ -182,7 +172,7 @@ public partial class LLMClient
                 JObject msgObj = BuildMessageObject(msg);
                 if (IsRole(msg, "tool"))
                 {
-                    if (msg.Image != null)
+                    if (!string.IsNullOrEmpty(msg.Image))
                         toolImages.Add(ImagePart(msg.Image, msg.ImageMime));
                 }
                 else if (toolImages.Count > 0)

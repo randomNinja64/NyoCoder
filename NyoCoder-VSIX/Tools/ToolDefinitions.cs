@@ -62,6 +62,7 @@ namespace NyoCoder
             "search_replace",
             "run_web_search",
             "read_website",
+            "get_image",
             "download_file",
             "view_skill",
             "create_skill",
@@ -295,6 +296,15 @@ namespace NyoCoder
                         { "url", new PropertyInfo("string", "The URL of the web page to fetch.") }
                     },
                     new[] { "url" }
+                ),
+                new ToolEntry(
+                    "get_image",
+                    "Fetch one PNG, JPEG or GIF (up to 10 MiB) for display and visual analysis.",
+                    new Dictionary<string, PropertyInfo>
+                    {
+                        { "URL", new PropertyInfo("string", "Direct image URL.") }
+                    },
+                    new[] { "URL" }
                 ),
                 new ToolEntry(
                     "download_file",

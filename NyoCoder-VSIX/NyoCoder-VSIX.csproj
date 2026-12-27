@@ -160,6 +160,7 @@
     <Compile Include="Services\BuildErrorFixLoop.cs" />
     <Compile Include="Services\AutoRagContext.cs" />
     <Compile Include="Services\ChatHistory.cs" />
+    <Compile Include="Services\ImageEncoder.cs" />
     <Compile Include="Services\CodebaseIndex.cs" />
     <Compile Include="Services\CodebaseIndexer.cs" />
     <Compile Include="Services\ConfigHandler.cs" />
@@ -254,6 +255,8 @@
     </Compile>
     <Compile Include="UI\ChatSession.cs" />
     <Compile Include="UI\ChatTurn.cs" />
+    <Compile Include="UI\ImagePreview.cs" />
+    <Compile Include="UI\ImageViewer.cs" />
     <Compile Include="UI\ChatTurn.Blocks.cs" />
     <Compile Include="UI\ChatTurn.Tags.cs" />
     <Compile Include="UI\ChatTurnView.cs" />

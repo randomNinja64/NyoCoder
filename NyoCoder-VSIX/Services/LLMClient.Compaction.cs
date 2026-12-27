@@ -17,7 +17,11 @@ public partial class LLMClient
     /// </summary>
     private void TrySummarizeConversation(Action<string> outputCallback, Action<int> onSummarized, Action startBlock, string modeId, Func<bool> stopRequested)
     {
+        bool hasImages = LimitImages(Conversation, ConfigHandler.MaxContextImages);
         int startChars = GetConversationCharacterCount(this.Conversation);
+        // The streaming token counter sees text only. Include retained images before sending.
+        if (hasImages && onSummarized != null)
+            onSummarized(startChars);
         if (!ShouldSummarize(startChars, modeId))
             return;
 

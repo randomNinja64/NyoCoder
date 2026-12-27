@@ -349,13 +349,15 @@ namespace NyoCoder
                     session.AddCompletedTurn(hideToolOutput
                         ? "[tool output]\nExit Code: " + ReplayedExitCode(results) + "\n"
                         : "[tool output]\n" + results.TrimEnd() + "\n[/tool output]\n");
+                    session.AppendImage(message.Image);
                     assistantLabel = true;
                     continue;
                 }
 
                 if (message.Role == "user")
                 {
-                    session.AddCompletedTurn("User: " + message.Content + (message.Image != null ? " [Image attached]" : ""));
+                    session.AddCompletedTurn("User: " + message.Content);
+                    session.AppendImage(message.Image);
                     assistantLabel = true;
                     continue;
                 }
@@ -366,6 +368,7 @@ namespace NyoCoder
                     session.AddCompletedTurn(hideToolOutput
                         ? "[tool output]\nExit Code: " + ReplayedExitCode(content) + "\n"
                         : "[tool output]\n" + content.TrimEnd() + "\n[/tool output]\n");
+                    session.AppendImage(message.Image);
                     continue;
                 }
 

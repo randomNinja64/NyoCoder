@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -79,6 +80,47 @@ namespace NyoCoder
             {
                 exitCode = -1;
                 return "Error running curl.exe: " + ex.Message;
+            }
+        }
+
+        internal static string GetImage(string url, out string image, out string mime)
+        {
+            byte[] bytes = GetImageBytes(url);
+            mime = ImageEncoder.DetectMime(bytes);
+
+            string note = mime == "image/gif" ? " (first frame only)" : "";
+            image = Convert.ToBase64String(bytes);
+            return "Retrieved " + mime + note + " from " + url;
+        }
+
+        private static byte[] GetImageBytes(string url)
+        {
+            string agent = ConfigHandler.GetConfigValue("webUserAgent", WebSearchTool.DefaultUserAgent);
+            var start = new ProcessStartInfo(CurlClient.GetCurlPath())
+            {
+                Arguments = "-q -f --globoff --max-filesize 10M -s -L --proto =http,https,file --proto-redir =http,https"
+                    + " -H " + WindowsCommandLine.QuoteArg("User-Agent: " + agent)
+                    + " --url " + WindowsCommandLine.QuoteArg(url),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true
+            };
+            using (Process curl = Process.Start(start))
+            using (var data = new MemoryStream())
+            {
+                // Stream.CopyTo is unavailable on the .NET 3.5 target.
+                Stream stream = curl.StandardOutput.BaseStream;
+                byte[] buffer = new byte[81920];
+                int count;
+                while ((count = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    data.Write(buffer, 0, count);
+                curl.WaitForExit();
+
+                if (curl.ExitCode == 63)
+                    throw new IOException("Image downloads are not to exceed 10 MiB.");
+                if (curl.ExitCode != 0)
+                    throw new IOException("Image download failed (curl exit code " + curl.ExitCode + ").");
+                return data.ToArray();
             }
         }
 

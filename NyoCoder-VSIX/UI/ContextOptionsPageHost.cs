@@ -85,13 +85,13 @@ namespace NyoCoder
             AddRow(this.txtContextWindowSize, new Padding(0, 0, 0, 12), false);
             AddRow(this.lblMaxReadLines, new Padding(0, 0, 0, 4), true);
             AddRow(this.txtMaxReadLines, new Padding(0, 0, 0, 12), false);
+            AddRow(this.lblMaxContextImages, new Padding(0, 0, 0, 4), true);
+            AddRow(this.txtMaxContextImages, new Padding(0, 0, 0, 12), false);
             AddRow(this.lblMaxFileContentLength, new Padding(0, 0, 0, 4), true);
             AddRow(this.txtMaxFileContentLength, new Padding(0, 0, 0, 12), false);
             AddRow(this.lblMaxOpenFilesInContext, new Padding(0, 0, 0, 4), true);
             AddRow(this.txtMaxOpenFilesInContext, new Padding(0, 0, 0, 12), false);
             AddRow(this.chkAutoRag, new Padding(0, 0, 0, 12), true);
-            AddRow(this.lblMaxContextImages, new Padding(0, 0, 0, 4), true);
-            AddRow(this.txtMaxContextImages, new Padding(0, 0, 0, 12), false);
             AddRow(this.lblChatHistoryLimit, new Padding(0, 0, 0, 4), true);
             AddRow(this.txtChatHistoryLimit, new Padding(0, 0, 0, 12), false);
             AddRow(this.chkChatTitlesByModel, new Padding(0, 0, 0, 0), true);

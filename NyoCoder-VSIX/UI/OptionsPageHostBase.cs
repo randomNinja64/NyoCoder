@@ -98,7 +98,7 @@ namespace NyoCoder
                         "Model List", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
-                using (var dialog = new ModelChooserDialog(provider.Endpoint.Trim(), provider.ApiKey, model.Text, provider.IsChatGPT))
+                using (var dialog = new ModelChooserDialog(provider.Endpoint.Trim(), provider.ApiKey, model.Text, provider.IsChatGPT ? provider.ChatGPT : null))
                 {
                     if (dialog.ShowDialog(this) == DialogResult.OK && !string.IsNullOrEmpty(dialog.SelectedModel))
                         model.Text = dialog.SelectedModel;

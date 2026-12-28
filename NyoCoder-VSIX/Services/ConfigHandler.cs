@@ -9,6 +9,7 @@ namespace NyoCoder
 	public class LlmProvider
 	{
 		public string Name { get; set; }
+		internal OAuthChatGPT ChatGPT { get; set; }
 		public string Type { get; set; }
 		public bool IsChatGPT { get { return string.Equals((Type ?? "").Trim(), "chatgpt", StringComparison.OrdinalIgnoreCase); } }
 		public string ServerUrl { get; set; }
@@ -18,6 +19,7 @@ namespace NyoCoder
 		public LlmProvider()
 		{
 			Name = ServerUrl = ApiKey = "";
+			ChatGPT = new OAuthChatGPT();
 			Type = "chat-completions";
 		}
 
@@ -165,7 +167,9 @@ namespace NyoCoder
 				string prefix = key.Substring(0, dot + 1);
 				var provider = new LlmProvider { Name = key.Substring("provider.".Length, dot - "provider.".Length) };
 				provider.Type = GetConfigValue(prefix + "type", provider.Type);
-				if (!provider.IsChatGPT)
+				if (provider.IsChatGPT)
+					provider.ChatGPT = new OAuthChatGPT(GetConfigValue(prefix + "accountid"));
+				else
 				{
 					provider.ServerUrl = configMap[key];
 					provider.ApiKey = GetConfigValue(prefix + "apikey");
@@ -184,7 +188,8 @@ namespace NyoCoder
 				string prefix = "provider." + provider.Name + ".";
 				SetConfigValue(prefix + "type", provider.Type);
 				configMap[prefix + "llmserver"] = provider.Endpoint;
-				if (!provider.IsChatGPT) SetConfigValue(prefix + "apikey", provider.ApiKey);
+				if (provider.IsChatGPT) SetConfigValue(prefix + "accountid", provider.ChatGPT.Id);
+				else SetConfigValue(prefix + "apikey", provider.ApiKey);
 			}
 			_providers = ReadProviders();
 		}

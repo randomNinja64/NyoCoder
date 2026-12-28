@@ -104,7 +104,7 @@ namespace NyoCoder
             string account = null;
             try
             {
-                account = OAuthChatGPT.Account();
+                account = Selected.ChatGPT.Account();
                 _status.Text = _pending != null ? "Please wait..." : account ?? "Signed out";
             }
             catch (Exception ex) { _status.Text = ex.Message; }
@@ -121,14 +121,15 @@ namespace NyoCoder
 
         private void ChangeAccount(object sender, EventArgs e)
         {
+            var account = Selected.ChatGPT;
             bool signOut = _signedIn;
             var cancel = _pending = new StopSignal();
             RefreshAccount();
             var worker = new BackgroundWorker();
             worker.DoWork += delegate
             {
-                if (signOut) OAuthChatGPT.SignOut();
-                else OAuthChatGPT.SignIn(OpenBrowser, cancel);
+                if (signOut) account.SignOut();
+                else account.SignIn(OpenBrowser, cancel);
             };
             worker.RunWorkerCompleted += (s, args) =>
             {

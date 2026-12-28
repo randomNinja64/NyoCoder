@@ -45,6 +45,7 @@ public partial class LLMClient
     {
         var title = new LLMClient(provider.ServerUrl, provider.ApiKey, model);
         title.provider.Type = provider.Type;
+        title.provider.ChatGPT = provider.ChatGPT;
         return title;
     }
 

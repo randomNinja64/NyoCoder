@@ -144,6 +144,10 @@ namespace NyoCoder
                     new LlmProvider { Name = "ChatGPT", ServerUrl = url }
                 });
                 var account = ConfigHandler.GetProvider("personal");
+                var other = new LlmProvider { Name = "other", Type = "chatgpt" };
+                ConfigHandler.SetProviders(new[] { account, other, ConfigHandler.GetProvider("ChatGPT") });
+                Equal(account.ChatGPT.Id, ConfigHandler.GetProvider("personal").ChatGPT.Id, "reuse account");
+                True(account.ChatGPT.Id != ConfigHandler.GetProvider("other").ChatGPT.Id, "separate accounts");
                 True(account.IsChatGPT && account.ApiKey == "", "account ignores previous credentials");
                 Equal(OAuthChatGPT.Resource, ConfigHandler.GetConfigValue("provider.personal.llmserver"), "fixed endpoint");
                 ConfigHandler.SetConfigValue("embeddingsProvider", "personal");

@@ -11,7 +11,7 @@ namespace NyoCoder
     /// </summary>
     public class ModelChooserDialog : Form
     {
-        private readonly bool _chatGPT;
+        private readonly OAuthChatGPT _chatGPT;
         private readonly string _baseUrl;
         private readonly string _apiKey;
         private readonly string _currentModel;
@@ -24,7 +24,7 @@ namespace NyoCoder
 
         public string SelectedModel { get; private set; }
 
-        public ModelChooserDialog(string baseUrl, string apiKey, string currentModel, bool chatGPT = false)
+        internal ModelChooserDialog(string baseUrl, string apiKey, string currentModel, OAuthChatGPT chatGPT = null)
         {
             _chatGPT = chatGPT;
             _baseUrl = baseUrl ?? string.Empty;
@@ -122,7 +122,7 @@ namespace NyoCoder
             this.Cursor = Cursors.WaitCursor;
             try
             {
-                IList<string> models = _chatGPT ? OAuthChatGPT.Models() : ModelsClient.ListModels(_baseUrl, _apiKey);
+                IList<string> models = _chatGPT != null ? _chatGPT.Models() : ModelsClient.ListModels(_baseUrl, _apiKey);
                 lstModels.BeginUpdate();
                 try
                 {

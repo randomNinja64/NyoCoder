@@ -31,7 +31,7 @@ public partial class LLMClient
 
             if (provider.IsChatGPT)
             {
-                var headers = new Dictionary<string,string> { { "Authorization", "Bearer " + OAuthChatGPT.Token() } };
+                var headers = new Dictionary<string,string> { { "Authorization", "Bearer " + provider.ChatGPT.Token() } };
                 using (var http = new HttpTransport { Timeout = 100000 })
                 using (StopSignal.OnStop(http.Dispose))
                     http.Send(llmEndpoint + api.Endpoint, payload.ToString(Formatting.None), "application/json", headers, reader =>

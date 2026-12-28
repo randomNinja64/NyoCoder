@@ -1,13 +1,14 @@
 using Newtonsoft.Json.Linq;
 using System.Collections.Generic;
 using System.IO;
-using static NyoCoder.LLMClient;
+using ChatMessage = NyoCoder.LLMClient.ChatMessage;
+using LLMCompletionResponse = NyoCoder.LLMClient.LLMCompletionResponse;
 
 namespace NyoCoder
 {
 internal sealed class ResponsesProvider : LLMProvider
 {
-    public override string Endpoint => "/responses";
+    public override string Endpoint { get { return "/responses"; } }
 
     public override void BuildRequest(JObject payload, string systemPrompt, List<ChatMessage> conversation, string effort, bool showReasoning)
     {
@@ -23,7 +24,8 @@ internal sealed class ResponsesProvider : LLMProvider
         if (reasoning.HasValues)
             payload["reasoning"] = reasoning;
 
-        if (payload["tools"] is JArray tools && tools.Count > 0)
+        var tools = payload["tools"] as JArray;
+        if (tools != null && tools.Count > 0)
         {
             var functions = new JArray();
             foreach (JObject tool in tools)
@@ -47,19 +49,19 @@ internal sealed class ResponsesProvider : LLMProvider
 
     private static void AddMessage(JArray input, ChatMessage message)
     {
-        JToken content = SentContent(message) ?? "";
+        JToken content = LLMClient.SentContent(message) ?? "";
         if (!string.IsNullOrEmpty(message.Image))
         {
             content = new JArray(
-                new JObject { ["type"] = "input_text", ["text"] = content },
-                new JObject { ["type"] = "input_image",
-                    ["image_url"] = "data:" + (string.IsNullOrEmpty(message.ImageMime) ? "image/png" : message.ImageMime) + ";base64," + message.Image });
+                new JObject { { "type", "input_text" }, { "text", content } },
+                new JObject { { "type", "input_image" },
+                    { "image_url", "data:" + (string.IsNullOrEmpty(message.ImageMime) ? "image/png" : message.ImageMime) + ";base64," + message.Image } });
         }
 
         if (LLMClient.IsRole(message, "tool"))
         {
-            input.Add(new JObject { ["type"] = "function_call_output",
-                ["call_id"] = message.ToolCallId, ["output"] = content });
+            input.Add(new JObject { { "type", "function_call_output" },
+                { "call_id", message.ToolCallId }, { "output", content } });
             return;
         }
 
@@ -68,14 +70,14 @@ internal sealed class ResponsesProvider : LLMProvider
             foreach (var item in message.ReasoningItems)
                 input.Add(item);
         if (!calls || !string.IsNullOrEmpty(message.Content))
-            input.Add(new JObject { ["type"] = "message", ["role"] = message.Role, ["content"] = content });
+            input.Add(new JObject { { "type", "message" }, { "role", message.Role }, { "content", content } });
         if (calls)
             foreach (var call in message.ToolCalls)
-                input.Add(new JObject { ["type"] = "function_call", ["call_id"] = call.Id,
-                    ["name"] = call.Name, ["arguments"] = call.Arguments });
+                input.Add(new JObject { { "type", "function_call" }, { "call_id", call.Id },
+                    { "name", call.Name }, { "arguments", call.Arguments } });
     }
 
-    protected override SseStreamParser CreateParser() => new ResponsesStream();
+    protected override SseStreamParser CreateParser() { return new ResponsesStream(); }
 
     private sealed class ResponsesStream : SseStreamParser
     {
@@ -116,13 +118,14 @@ internal sealed class ResponsesProvider : LLMProvider
                     case "error":
                     case "response.failed":
                     case "response.incomplete":
-                        return Failed(ErrorText(response?["error"]) ??
-                            (string)response?["incomplete_details"]?["reason"] ?? (string)ev["message"]);
+                        return Failed(ResponseError(response) ?? (string)ev["message"]);
                     case "response.completed":
                         // Some compatible servers supply complete items only in the final event.
-                        if ((string)response?["status"] == "incomplete" || (string)response?["status"] == "failed")
-                            return Failed(ErrorText(response["error"]) ?? (string)response["incomplete_details"]?["reason"]);
-                        if (response?["output"] is JArray items)
+                        var status = response == null ? null : (string)response["status"];
+                        if (status == "incomplete" || status == "failed")
+                            return Failed(ResponseError(response));
+                        var items = response == null ? null : response["output"] as JArray;
+                        if (items != null)
                             for (int i = 0; i < items.Count; i++)
                                 Item(i, items[i] as JObject);
                         var completed = CompletedCalls();
@@ -144,7 +147,14 @@ internal sealed class ResponsesProvider : LLMProvider
 
         private static string ErrorText(JToken error)
         {
-            return error is JObject obj ? (string)obj["message"] : (string)error;
+            return error is JObject ? (string)error["message"] : (string)error;
+        }
+
+        private static string ResponseError(JObject response)
+        {
+            if (response == null) return null;
+            var details = response["incomplete_details"] as JObject;
+            return ErrorText(response["error"]) ?? (details == null ? null : (string)details["reason"]);
         }
 
         private LLMCompletionResponse Failed(string message)
@@ -155,10 +165,12 @@ internal sealed class ResponsesProvider : LLMProvider
 
         private void Item(int index, JObject item)
         {
-            switch ((string)item?["type"])
+            if (item == null) return;
+            switch ((string)item["type"])
             {
                 case "reasoning":
-                    if (!streamedReasoning.Contains(index) && item["summary"] is JArray summary && summary.Count > 0)
+                    var summary = item["summary"] as JArray;
+                    if (!streamedReasoning.Contains(index) && summary != null && summary.Count > 0)
                     {
                         foreach (var part in summary)
                             Reasoning((string)part["text"]);
@@ -168,7 +180,8 @@ internal sealed class ResponsesProvider : LLMProvider
                         reasoning[index] = item;
                     break;
                 case "message":
-                    if (!streamedText.Contains(index) && item["content"] is JArray parts && parts.Count > 0)
+                    var parts = item["content"] as JArray;
+                    if (!streamedText.Contains(index) && parts != null && parts.Count > 0)
                     {
                         foreach (var part in parts)
                             Content((string)part["text"] ?? (string)part["refusal"]);

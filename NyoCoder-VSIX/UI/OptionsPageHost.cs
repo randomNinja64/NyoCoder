@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Diagnostics;
+using System.ComponentModel;
 using System.Windows.Forms;
 
 namespace NyoCoder
@@ -11,6 +13,12 @@ namespace NyoCoder
         private readonly ComboBox _type = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox _name = new TextBox(), _url = new TextBox(), _model = new TextBox();
         private readonly TextBox _key = new TextBox { UseSystemPasswordChar = true };
+        private readonly List<Control> _endpoint = new List<Control>(), _account = new List<Control>();
+        private readonly Button _sign;
+        private readonly Label _status = new Label { AutoSize = true };
+        private readonly LinkLabel _usage = new LinkLabel { Text = "Manage usage", AutoSize = true };
+        private StopSignal _pending;
+        private bool _signedIn;
         private readonly Button _delete;
         private readonly bool _setup;
         private List<LlmProvider> _providers;
@@ -40,14 +48,25 @@ namespace NyoCoder
             _type.DisplayMember = "Value";
             _type.Items.Add(new KeyValuePair<string, string>("chat-completions", "OpenAI-compatible Chat Completions"));
             _type.Items.Add(new KeyValuePair<string, string>("responses", "OpenAI-compatible Responses"));
+            _type.Items.Add(new KeyValuePair<string, string>("chatgpt", "ChatGPT Account (Plus/Pro)"));
             _type.SelectionChangeCommitted += delegate
             {
-                if (Selected != null && _type.SelectedItem is KeyValuePair<string, string> item)
-                    Selected.Type = item.Key;
+                if (Selected != null && _type.SelectedIndex >= 0)
+                {
+                    Selected.Type = ((KeyValuePair<string, string>)_type.SelectedItem).Key;
+                    RefreshAccount();
+                }
             };
             Field(null, "Type:", _type);
-            Field(null, setup ? "URL:" : "LLM Server URL (http(s)://url/v1):", _url);
-            Field(null, "API Key:", _key);
+            Field(_endpoint, setup ? "URL:" : "LLM Server URL (http(s)://url/v1):", _url);
+            Field(_endpoint, "API Key:", _key);
+            _sign = ActionButton("Sign In", ChangeAccount);
+            _sign.Anchor = AnchorStyles.Left;
+            AddRow(_sign, new Padding(0, 0, 0, 12), false);
+            _account.Add(_sign);
+            Field(_account, "Status:", _status);
+            _usage.LinkClicked += delegate { OpenBrowser("https://chatgpt.com/settings/usage"); };
+            AddRow(_usage, new Padding(0, 0, 0, 12), false);
             if (setup)
                 Field(null, "Model:", ModelRow(_model, () => Selected));
 
@@ -64,7 +83,7 @@ namespace NyoCoder
         {
             var provider = Selected;
             _delete.Enabled = _type.Enabled = _url.Enabled = _key.Enabled = provider != null;
-            string type = (provider?.Type ?? "").Trim();
+            string type = provider == null ? "" : (provider.Type ?? "").Trim();
             if (type.Length == 0) type = "chat-completions";
             _type.SelectedItem = null;
             foreach (KeyValuePair<string, string> item in _type.Items)
@@ -72,6 +91,54 @@ namespace NyoCoder
                     _type.SelectedItem = item;
             _url.Text = provider != null ? provider.ServerUrl : "";
             _key.Text = provider != null ? provider.ApiKey : "";
+            RefreshAccount();
+        }
+
+        private void RefreshAccount()
+        {
+            bool chat = Selected != null && Selected.IsChatGPT;
+            foreach (var control in _endpoint) control.Visible = !chat;
+            foreach (var control in _account) control.Visible = chat;
+            _usage.Visible = false;
+            if (!chat) return;
+            string account = null;
+            try
+            {
+                account = OAuthChatGPT.Account();
+                _status.Text = _pending != null ? "Please wait..." : account ?? "Signed out";
+            }
+            catch (Exception ex) { _status.Text = ex.Message; }
+            _sign.Enabled = _pending == null;
+            _signedIn = account != null;
+            _sign.Text = _signedIn ? "Sign Out" : "Sign In";
+            _usage.Visible = _signedIn;
+        }
+
+        private static void OpenBrowser(string url)
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+
+        private void ChangeAccount(object sender, EventArgs e)
+        {
+            bool signOut = _signedIn;
+            var cancel = _pending = new StopSignal();
+            RefreshAccount();
+            var worker = new BackgroundWorker();
+            worker.DoWork += delegate
+            {
+                if (signOut) OAuthChatGPT.SignOut();
+                else OAuthChatGPT.SignIn(OpenBrowser, cancel);
+            };
+            worker.RunWorkerCompleted += (s, args) =>
+            {
+                worker.Dispose();
+                _pending = null;
+                if (IsDisposed) return;
+                RefreshAccount();
+                if (args.Error != null) MessageBox.Show(this, args.Error.Message, "ChatGPT", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            };
+            worker.RunWorkerAsync();
         }
 
         public override void LoadFromConfig()
@@ -91,7 +158,11 @@ namespace NyoCoder
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) EndPreview();
+            if (disposing)
+            {
+                if (_pending != null) _pending.Request();
+                EndPreview();
+            }
             base.Dispose(disposing);
         }
 
@@ -129,7 +200,7 @@ namespace NyoCoder
         {
             string name = _name.Text.Trim();
             if (!ValidName(name)) return false;
-            if (Selected.ServerUrl.Length == 0)
+            if (Selected.Endpoint.Length == 0)
             {
                 MessageBox.Show(this, "Enter a server URL.", "Provider", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
@@ -143,15 +214,22 @@ namespace NyoCoder
         {
             using (var dialog = new Form { Text = "Add Provider", FormBorderStyle = FormBorderStyle.FixedDialog,
                 StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false,
-                ShowInTaskbar = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10) })
+                ShowInTaskbar = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink })
             {
-                var name = new TextBox { Width = DpiScale.Px(260) };
-                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
-                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
-                var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown };
-                panel.Controls.Add(new Label { Text = "Provider name:", AutoSize = true });
+                int gap = DpiScale.Px(8);
+                var panel = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty,
+                    Padding = new Padding(DpiScale.Px(12)) };
+                var name = new TextBox { Width = DpiScale.Px(260), Margin = Padding.Empty };
+                panel.Controls.Add(new Label { Text = "Provider name:", AutoSize = true, Margin = new Padding(0, 0, 0, gap / 2) });
                 panel.Controls.Add(name);
-                var buttons = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right };
+
+                var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    Anchor = AnchorStyles.Right, WrapContents = false, Margin = new Padding(0, gap, 0, 0) };
+                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK, Margin = Padding.Empty,
+                    Width = DpiScale.Px(75), Height = DpiScale.Px(23) };
+                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel,
+                    Size = ok.Size, Margin = new Padding(gap, 0, 0, 0) };
                 buttons.Controls.AddRange(new Control[] { ok, cancel });
                 panel.Controls.Add(buttons);
                 dialog.Controls.Add(panel);

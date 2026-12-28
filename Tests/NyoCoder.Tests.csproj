@@ -35,7 +35,9 @@
     <Compile Include="$(ProductDir)\Services\LLMClient*.cs" />
     <Compile Include="$(ProductDir)\Services\Mcp\McpClient.cs" />
     <Compile Include="$(ProductDir)\Services\Mcp\McpConfig.cs" />
-    <Compile Include="$(ProductDir)\Services\Mcp\McpHttp.cs" />
+    <Compile Include="$(ProductDir)\Services\HttpTransport.cs" />
+    <Compile Include="$(ProductDir)\Services\OAuth.cs" />
+    <Compile Include="$(ProductDir)\Services\OAuthChatGPT.cs" />
     <Compile Include="$(ProductDir)\Services\Mcp\McpOAuth.cs" />
     <Compile Include="$(ProductDir)\Services\Mcp\McpServer.cs" />
     <Compile Include="$(ProductDir)\Services\Mcp\McpTools.cs" />

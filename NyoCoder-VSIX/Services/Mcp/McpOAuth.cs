@@ -13,7 +13,7 @@ internal sealed partial class McpOAuth
     private readonly McpServer server;
     private readonly string path;
     private readonly StopSignal cancellation;
-    private readonly McpHttp http = new McpHttp();
+    private readonly HttpTransport http = new HttpTransport();
 
     public McpOAuth(McpServer server, StopSignal cancellation = null)
     {
@@ -57,18 +57,12 @@ internal sealed partial class McpOAuth
         return entry != null && (string)entry["identity"] == server.Identity ? entry : null;
     }
 
-    private static string Form(Dictionary<string,string> fields)
-    {
-        return string.Join("&", fields.Where(p => !string.IsNullOrEmpty(p.Value))
-            .Select(p => p.Key + "=" + Uri.EscapeDataString(p.Value)).ToArray());
-    }
-
     private string Exchange(JObject store, JObject saved, Dictionary<string,string> fields)
     {
         fields["client_id"] = (string)saved["client_id"];
         fields["client_secret"] = server.ClientSecret;
         fields["resource"] = (string)saved["resource"];
-        JObject reply = http.Json((string)saved["endpoint"], Form(fields));
+        JObject reply = http.Json((string)saved["endpoint"], OAuth.Form(fields));
         if (cancellation.Requested) throw new OperationCanceledException();
         string token = (string)reply["access_token"];
         if (string.IsNullOrEmpty(token)) throw new IOException("OAuth returned no access token.");

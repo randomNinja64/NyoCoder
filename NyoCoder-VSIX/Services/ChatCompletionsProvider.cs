@@ -1,13 +1,14 @@
 using Newtonsoft.Json.Linq;
 using System.Collections.Generic;
 using System.IO;
-using static NyoCoder.LLMClient;
+using ChatMessage = NyoCoder.LLMClient.ChatMessage;
+using LLMCompletionResponse = NyoCoder.LLMClient.LLMCompletionResponse;
 
 namespace NyoCoder
 {
 internal sealed class ChatCompletionsProvider : LLMProvider
 {
-    public override string Endpoint => "/chat/completions";
+    public override string Endpoint { get { return "/chat/completions"; } }
 
     public override void BuildRequest(JObject payload, string systemPrompt, List<ChatMessage> conversation, string effort, bool showReasoning)
     {
@@ -29,14 +30,14 @@ internal sealed class ChatCompletionsProvider : LLMProvider
             foreach (var msg in conversation)
             {
                 JObject msgObj = BuildMessageObject(msg);
-                if (IsRole(msg, "tool"))
+                if (LLMClient.IsRole(msg, "tool"))
                 {
                     if (!string.IsNullOrEmpty(msg.Image))
                         toolImages.Add(ImagePart(msg.Image, msg.ImageMime));
                 }
                 else if (toolImages.Count > 0)
                 {
-                    if (IsRole(msg, "user"))
+                    if (LLMClient.IsRole(msg, "user"))
                         AddToolImages(msgObj, toolImages);
                     else
                         messages.Add(AddToolImages(NewUserMessage(), toolImages));
@@ -55,7 +56,7 @@ internal sealed class ChatCompletionsProvider : LLMProvider
     {
         JObject msgObj = new JObject();
         msgObj["role"] = msg.Role;
-        string text = SentContent(msg);
+        string text = LLMClient.SentContent(msg);
 
         if (!string.IsNullOrEmpty(msg.ToolCallId))
             msgObj["tool_call_id"] = msg.ToolCallId;
@@ -81,7 +82,7 @@ internal sealed class ChatCompletionsProvider : LLMProvider
 
             msgObj["tool_calls"] = toolCallsArray;
         }
-        else if (!string.IsNullOrEmpty(msg.Image) && !IsRole(msg, "tool"))
+        else if (!string.IsNullOrEmpty(msg.Image) && !LLMClient.IsRole(msg, "tool"))
         {
             JArray contentArray = new JArray();
 
@@ -145,7 +146,7 @@ internal sealed class ChatCompletionsProvider : LLMProvider
         return msg;
     }
 
-    protected override SseStreamParser CreateParser() => new ChatStream();
+    protected override SseStreamParser CreateParser() { return new ChatStream(); }
 
     internal sealed class ChatStream : SseStreamParser
     {
@@ -174,19 +175,20 @@ internal sealed class ChatCompletionsProvider : LLMProvider
                             ? ((string)delta["reasoning_content"] ?? (string)delta["reasoning"])
                             : null;
                         Reasoning(reasoningChunk);
-                        Content((string)delta?["content"]);
+                        Content(delta == null ? null : (string)delta["content"]);
 
                         string finishReason = (string)choice["finish_reason"];
                         if (!string.IsNullOrEmpty(finishReason))
                             finish = finishReason;
 
-                        if (!(delta?["tool_calls"] is JArray toolCalls)) continue;
+                        var toolCalls = delta == null ? null : delta["tool_calls"] as JArray;
+                        if (toolCalls == null) continue;
                         foreach (JObject call in toolCalls)
                         {
                             int index = (int?)call["index"] ?? 0;
                             var function = call["function"] as JObject;
-                            StartCall(index, (string)call["id"], (string)function?["name"]);
-                            AppendArguments(index, (string)function?["arguments"]);
+                            StartCall(index, (string)call["id"], function == null ? null : (string)function["name"]);
+                            AppendArguments(index, function == null ? null : (string)function["arguments"]);
                         }
                     }
                 }

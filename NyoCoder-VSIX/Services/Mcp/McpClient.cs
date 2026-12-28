@@ -12,7 +12,7 @@ internal sealed class McpClient : IDisposable
 {
     private readonly McpServer server;
     // Tool calls run until completion or Stop. The options page bounds its own discovery.
-    private readonly McpHttp http = new McpHttp { Timeout = Timeout.Infinite };
+    private readonly HttpTransport http = new HttpTransport { Timeout = Timeout.Infinite };
     private static readonly object cacheLock = new object();
     private readonly object disposeLock = new object();
     private volatile Process process;

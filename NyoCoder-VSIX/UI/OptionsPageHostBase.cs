@@ -92,13 +92,13 @@ namespace NyoCoder
             return WithButtons(model, ActionButton("Model List", delegate
             {
                 var provider = selected();
-                if (provider == null || TextNormalization.IsNullOrWhiteSpace(provider.ServerUrl))
+                if (provider == null || TextNormalization.IsNullOrWhiteSpace(provider.Endpoint))
                 {
                     MessageBox.Show(this, "Select a provider before listing models.",
                         "Model List", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
-                using (var dialog = new ModelChooserDialog(provider.ServerUrl.Trim(), provider.ApiKey, model.Text))
+                using (var dialog = new ModelChooserDialog(provider.Endpoint.Trim(), provider.ApiKey, model.Text, provider.IsChatGPT))
                 {
                     if (dialog.ShowDialog(this) == DialogResult.OK && !string.IsNullOrEmpty(dialog.SelectedModel))
                         model.Text = dialog.SelectedModel;

@@ -16,7 +16,9 @@ namespace NyoCoder
         public LLMClient.LLMCompletionResponse ReadResponse(TextReader reader, Action<string> outputCallback,
             Action<ToolHandler.ToolCall> toolCallCallback, Func<bool> stopRequested, Action startBlock, Action onStop = null)
         {
-            CreateReasoningCallbacks(outputCallback, startBlock, out var chunk, out var summary);
+            Action<string> chunk;
+            Action<int> summary;
+            CreateReasoningCallbacks(outputCallback, startBlock, out chunk, out summary);
             return CreateParser().Parse(reader, outputCallback, toolCallCallback, stopRequested, onStop, chunk, summary, startBlock);
         }
 
@@ -57,7 +59,7 @@ namespace NyoCoder
         private bool inReasoning;
         private bool reasoningEndedWithNewline = true;
         private DateTime reasoningStart;
-        protected bool Stopped => stopRequested != null && stopRequested();
+        protected bool Stopped { get { return stopRequested != null && stopRequested(); } }
 
         protected abstract LLMClient.LLMCompletionResponse Read(TextReader reader);
 
@@ -137,7 +139,8 @@ namespace NyoCoder
         private readonly SortedDictionary<int, PendingCall> calls = new SortedDictionary<int, PendingCall>();
         private PendingCall Call(int index)
         {
-            if (!calls.TryGetValue(index, out var call))
+            PendingCall call;
+            if (!calls.TryGetValue(index, out call))
                 calls[index] = call = new PendingCall();
             return call;
         }
@@ -150,9 +153,10 @@ namespace NyoCoder
             if (string.IsNullOrEmpty(call.Name) && !string.IsNullOrEmpty(name))
             {
                 call.Name = name;
-                toolCallCallback?.Invoke(new ToolHandler.ToolCall(name, ""));
+                if (toolCallCallback == null) return;
+                toolCallCallback(new ToolHandler.ToolCall(name, ""));
                 if (call.Arguments.Length > 0)
-                    toolCallCallback?.Invoke(new ToolHandler.ToolCall(name, call.Arguments, call.Id));
+                    toolCallCallback(new ToolHandler.ToolCall(name, call.Arguments, call.Id));
             }
         }
 
@@ -171,8 +175,8 @@ namespace NyoCoder
             var call = Call(index);
             if (string.IsNullOrEmpty(delta)) return;
             call.Arguments += delta;
-            if (!string.IsNullOrEmpty(call.Name))
-                toolCallCallback?.Invoke(new ToolHandler.ToolCall(call.Name, delta, call.Id));
+            if (toolCallCallback != null && !string.IsNullOrEmpty(call.Name))
+                toolCallCallback(new ToolHandler.ToolCall(call.Name, delta, call.Id));
         }
 
         protected List<ToolHandler.ToolCall> CompletedCalls()
@@ -213,7 +217,7 @@ namespace NyoCoder
                 catch (Newtonsoft.Json.JsonException)
                 {
                     if (eventName != "error") continue;
-                    obj = new JObject { ["message"] = jsonPart };
+                    obj = new JObject { { "message", jsonPart } };
                 }
                 if (obj["type"] == null && !string.IsNullOrEmpty(eventName))
                     obj["type"] = eventName;

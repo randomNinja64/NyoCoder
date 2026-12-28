@@ -12,7 +12,7 @@ public partial class LLMClient
 {
     private LLMCompletionResponse SendHttpRequest(LLMProvider api, JObject payload, Action<string> outputCallback = null, Action<ToolHandler.ToolCall> toolCallCallback = null, Func<bool> stopRequested = null, Action startBlock = null)
     {
-        string llmEndpoint = provider.ServerUrl.Trim().TrimEnd('/');
+        string llmEndpoint = provider.Endpoint.Trim().TrimEnd('/');
         string apiKey = provider.ApiKey;
         LLMCompletionResponse completionResponse = new LLMCompletionResponse
         {
@@ -26,6 +26,19 @@ public partial class LLMClient
             if (stopRequested != null && stopRequested())
             {
                 completionResponse.FinishReason = "stopped";
+                return completionResponse;
+            }
+
+            if (provider.IsChatGPT)
+            {
+                var headers = new Dictionary<string,string> { { "Authorization", "Bearer " + OAuthChatGPT.Token() } };
+                using (var http = new HttpTransport { Timeout = 100000 })
+                using (StopSignal.OnStop(http.Dispose))
+                    http.Send(llmEndpoint + api.Endpoint, payload.ToString(Formatting.None), "application/json", headers, reader =>
+                    {
+                        http.Check();
+                        completionResponse = api.ReadResponse(reader, outputCallback, toolCallCallback, stopRequested, startBlock, http.Dispose);
+                    });
                 return completionResponse;
             }
 
@@ -64,7 +77,7 @@ public partial class LLMClient
             }
 
             // Try curl fallback for HTTPS connection errors
-            if (TlsCurlFallback.CanAttempt(llmEndpoint, CurlClient.GetCurlPath(), ex))
+            if (!provider.IsChatGPT && TlsCurlFallback.CanAttempt(llmEndpoint, CurlClient.GetCurlPath(), ex))
             {
                 return CurlClient.SendRequest(api, llmEndpoint, apiKey, payload, outputCallback, toolCallCallback, stopRequested, startBlock);
             }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
 using static TestAssert;
 using static TestRunner;
@@ -63,9 +64,9 @@ namespace NyoCoder
             foreach (string name in new[] { "a__b", "bad_", "two words", new string('a', 33) })
                 Reject<FormatException>("mcp.name_" + name, () => new McpServer { Name = name, Command = "x" }.Validate(dir));
             foreach (string url in new[] { "http://example.com", "https://me@example.org", "ftp://example.org", "https://example.org/#fragment", "relative" })
-                Reject<FormatException>("mcp.endpoint_" + url, () => McpHttp.Endpoint(url));
-            Check("mcp.localhost", () => McpHttp.Endpoint("http://localhost:8080/mcp").Port == 8080);
-            Check("mcp.ipv6", () => McpHttp.Endpoint("http://[::1]/mcp").IsLoopback);
+                Reject<FormatException>("mcp.endpoint_" + url, () => HttpTransport.Endpoint(url));
+            Check("mcp.localhost", () => HttpTransport.Endpoint("http://localhost:8080/mcp").Port == 8080);
+            Check("mcp.ipv6", () => HttpTransport.Endpoint("http://[::1]/mcp").IsLoopback);
             Reject<FormatException>("mcp.oauth_port", () => new McpServer
             {
                 Name = "a",
@@ -136,6 +137,41 @@ namespace NyoCoder
                 using (new ChatContext { IsShown = false }.Enter()) return test();
             });
             request("models", () => ModelsClient.ListModels(url, "fixture-key").Contains("test-model"));
+            request("chatgpt_provider", () =>
+            {
+                ConfigHandler.SetProviders(new[] {
+                    new LlmProvider { Name = "personal", Type = "ChatGPT", ServerUrl = url, ApiKey = "old-key" },
+                    new LlmProvider { Name = "ChatGPT", ServerUrl = url }
+                });
+                var account = ConfigHandler.GetProvider("personal");
+                True(account.IsChatGPT && account.ApiKey == "", "account ignores previous credentials");
+                Equal(OAuthChatGPT.Resource, ConfigHandler.GetConfigValue("provider.personal.llmserver"), "fixed endpoint");
+                ConfigHandler.SetConfigValue("embeddingsProvider", "personal");
+                True(ConfigHandler.GetEmbeddingsProvider() == null, "no account embeddings");
+                ConfigHandler.SetConfigValue("embeddingsProvider", "ChatGPT");
+                return ConfigHandler.GetEmbeddingsProvider()?.Name == "ChatGPT";
+            });
+            request("chatgpt_models", () =>
+                OAuthChatGPT.VisibleModels(JObject.Parse(@"{models:[
+                    {slug:'z',visibility:'list'}, {slug:'hidden',visibility:'hide'},
+                    {slug:'a',visibility:'list'}, {slug:'z',visibility:'list'}]}")).SequenceEqual(new[] { "z", "a" }));
+            request("chatgpt_identity", () =>
+            {
+                using (var rsa = new RSACryptoServiceProvider(2048, new CspParameters(24)))
+                {
+                    rsa.PersistKeyInCsp = false;
+                    var key = rsa.ExportParameters(false);
+                    var keys = new JArray(new JObject { ["kid"]="test", ["kty"]="RSA",
+                        ["n"]=global::OAuth.Base64UrlEncode(key.Modulus), ["e"]=global::OAuth.Base64UrlEncode(key.Exponent) });
+                    string data = global::OAuth.Base64UrlEncode(Encoding.UTF8.GetBytes("{'alg':'RS256','kid':'test'}")) + "." +
+                        global::OAuth.Base64UrlEncode(Encoding.UTF8.GetBytes("{'iss':'https://auth.openai.com','aud':'app','sub':'user','nonce':'abc','exp':4102444800}"));
+                    string jwt = data + "." + global::OAuth.Base64UrlEncode(rsa.SignData(Encoding.ASCII.GetBytes(data), "SHA256"));
+                    Equal("user", (string)OAuthChatGPT.Verify(jwt, "app", "abc", keys)["sub"], "verified user");
+                    try { OAuthChatGPT.Verify(jwt, "app", "wrong", keys); }
+                    catch (IOException) { return true; }
+                    throw new Exception("Accepted incorrect nonce");
+                }
+            });
             request("mode_providers", () =>
             {
                 ConfigHandler.SetProviders(new[]

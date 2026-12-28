@@ -9,7 +9,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 // One request at a time per instance.
-internal sealed class McpHttp : IDisposable
+internal sealed class HttpTransport : IDisposable
 {
     private volatile HttpWebRequest request;
     private volatile Process curl;
@@ -23,7 +23,7 @@ internal sealed class McpHttp : IDisposable
         Uri u;
         if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.UserInfo != "" || u.Fragment != "" ||
             (u.Scheme != "https" && !(u.Scheme == "http" && (u.Host == "127.0.0.1" || u.Host == "localhost" || u.Host == "[::1]"))))
-            throw new FormatException("MCP requires HTTPS or a loopback HTTP URL.");
+            throw new FormatException("Expected HTTPS or a loopback HTTP URL.");
         return u;
     }
 
@@ -38,7 +38,7 @@ internal sealed class McpHttp : IDisposable
 
     public void Send(string url, string body, string type, IDictionary<string,string> headers, Action<StreamReader> read)
     {
-        if (closed) throw new ObjectDisposedException("MCP");
+        if (closed) throw new ObjectDisposedException("HttpTransport");
         Uri target = Endpoint(url);
         TlsConfig.EnsureModernProtocols();
         foreach (var pair in headers)
@@ -57,7 +57,7 @@ internal sealed class McpHttp : IDisposable
         {
             var r = (HttpWebRequest)WebRequest.Create(target);
             request = r;
-            if (closed) throw new ObjectDisposedException("MCP");
+            if (closed) throw new ObjectDisposedException("HttpTransport");
             if (r.RequestUri.IsLoopback) r.Proxy = null;
             r.AllowAutoRedirect = false;
             r.Timeout = Timeout;
@@ -93,7 +93,8 @@ internal sealed class McpHttp : IDisposable
             // Never replay an operation after a response or ambiguous delivery failure.
             if (closed || Status != 0 || !TlsCurlFallback.CanAttempt(url, CurlClient.GetCurlPath(), ex) ||
                 (ex.Status != WebExceptionStatus.SecureChannelFailure && ex.Status != WebExceptionStatus.TrustFailure &&
-                 ex.Status != WebExceptionStatus.ConnectFailure)) throw;
+                 ex.Status != WebExceptionStatus.ConnectFailure &&
+                 !(ex.InnerException is System.Security.Authentication.AuthenticationException))) throw;
             SendCurl(url, body, type, headers, read);
         }
         finally { request = null; }
@@ -114,7 +115,7 @@ internal sealed class McpHttp : IDisposable
             cfg.AppendLine("header = " + Quote("Content-Type: " + type));
             cfg.AppendLine("data-raw = " + Quote(body));
         }
-        var info = new ProcessStartInfo(CurlClient.GetCurlPath(), "-q -g -s -N -i --config -")
+        var info = new ProcessStartInfo(CurlClient.GetCurlPath(), "-q -g -s -N -i --connect-timeout 20 --config -")
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
             RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8
@@ -124,7 +125,7 @@ internal sealed class McpHttp : IDisposable
             curl = p;
             try
             {
-                if (closed) throw new ObjectDisposedException("MCP");
+                if (closed) throw new ObjectDisposedException("HttpTransport");
                 byte[] bytes = Encoding.UTF8.GetBytes(cfg.ToString());
                 p.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
                 p.StandardInput.BaseStream.Close();
@@ -133,7 +134,7 @@ internal sealed class McpHttp : IDisposable
                 do
                 {
                     line = reader.ReadLine();
-                    if (line == null || !line.StartsWith("HTTP/")) throw new IOException("MCP curl connection failed.");
+                    if (line == null || !line.StartsWith("HTTP/")) throw new IOException("curl connection failed.");
                     Status = int.Parse(line.Split(' ')[1]);
                     bool proxy = line.IndexOf("connection established", StringComparison.OrdinalIgnoreCase) >= 0;
                     Headers = new WebHeaderCollection();
@@ -161,6 +162,6 @@ internal sealed class McpHttp : IDisposable
 
     public void Check()
     {
-        if (Status < 200 || Status >= 300) throw new IOException("HTTP " + Status + (Status == 401 ? ". Authenticate in MCP settings." : "."));
+        if (Status < 200 || Status >= 300) throw new IOException("HTTP " + Status + ".");
     }
 }

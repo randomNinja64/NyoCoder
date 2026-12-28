@@ -45,7 +45,7 @@ internal sealed class McpServer
         {
             if (Transport != "http")
                 throw new FormatException("Unknown MCP transport.");
-            McpHttp.Endpoint(Url);
+            HttpTransport.Endpoint(Url);
             // Keep hand-edited and GUI-edited configurations equivalent for the cache key.
             if (OAuth || Bearer == "") Bearer = null;
             if (McpTools.Blank(ClientId)) ClientId = null;

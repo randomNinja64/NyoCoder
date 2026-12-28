@@ -171,7 +171,7 @@ namespace NyoCoder
 
         private void RefreshProviders(string name)
         {
-            var providers = OptionsPageHost.AvailableProviders;
+            var providers = OptionsPageHost.AvailableProviders.FindAll(p => !p.IsChatGPT);
             PopulateProviders(provider, providers, name);
             if (provider.SelectedIndex < 0 && providers.Count == 1)
                 provider.SelectedIndex = 0;

@@ -10,7 +10,7 @@ public partial class LLMClient
 {
     internal Action<string> ImageReceived { get; set; }
 
-    private const string MissingProvider = "Select a provider with a server URL for this mode in NyoCoder Options.";
+    private const string MissingProvider = "Select a provider for this mode in NyoCoder Options.";
     private readonly bool useModeSettings;
     private LlmProvider provider;
     private string model;
@@ -66,7 +66,7 @@ public partial class LLMClient
         {
             var mode = ModeRegistry.Get(modeId);
             var selected = ConfigHandler.GetProvider(mode.Provider);
-            if (selected == null || TextNormalization.IsNullOrWhiteSpace(selected.ServerUrl))
+            if (selected == null || TextNormalization.IsNullOrWhiteSpace(selected.Endpoint))
                 return false;
             if (provider != selected || model != mode.Model)
                 ResetContextInjections();

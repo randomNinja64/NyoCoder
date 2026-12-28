@@ -55,9 +55,10 @@ public partial class LLMClient
         {
             case "":
             case "chat-completions": api = new ChatCompletionsProvider(); break;
+            case "chatgpt":
             case "responses": api = new ResponsesProvider(); break;
             default:
-                outputCallback?.Invoke("Unknown provider type: " + provider.Type);
+                if (outputCallback != null) outputCallback("Unknown provider type: " + provider.Type);
                 return new LLMCompletionResponse("", null, "request_failed");
         }
 

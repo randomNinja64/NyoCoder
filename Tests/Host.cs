@@ -54,7 +54,7 @@ namespace EnvDTE80
 // Redirect product profile access to the run's private directory.
 internal static class Environment
 {
-    public enum SpecialFolder { ApplicationData }
+    public enum SpecialFolder { ApplicationData, LocalApplicationData }
     internal static string Root;
     public static string GetFolderPath(SpecialFolder folder) => Root ?? throw new System.InvalidOperationException();
     public static string CurrentDirectory => Root ?? System.Environment.CurrentDirectory;

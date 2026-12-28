@@ -25,6 +25,7 @@
 
   <!-- VS interop assemblies ship with VS 2005/2008 (GAC); compile against them only. -->
   <ItemGroup>
+    <Reference Include="System.Security" />
     <PackageReference Include="EnvDTE" Version="8.0.2" ExcludeAssets="runtime" />
     <PackageReference Include="EnvDTE80" Version="8.0.3" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.VisualStudio.CommandBars" Version="8.0.0" ExcludeAssets="runtime" />

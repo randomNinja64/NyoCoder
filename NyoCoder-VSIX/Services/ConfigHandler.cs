@@ -10,7 +10,9 @@ namespace NyoCoder
 	{
 		public string Name { get; set; }
 		public string Type { get; set; }
+		public bool IsChatGPT { get { return string.Equals((Type ?? "").Trim(), "chatgpt", StringComparison.OrdinalIgnoreCase); } }
 		public string ServerUrl { get; set; }
+		public string Endpoint { get { return IsChatGPT ? OAuthChatGPT.Resource : ServerUrl; } }
 		public string ApiKey { get; set; }
 
 		public LlmProvider()
@@ -135,7 +137,7 @@ namespace NyoCoder
 			{
 				var mode = ModeRegistry.Get(modeId);
 				var provider = GetProvider(mode.Provider) ?? new LlmProvider();
-				values["llmserver"] = provider.ServerUrl;
+				values["llmserver"] = provider.Endpoint;
 				values["apiKey"] = provider.ApiKey;
 				values["model"] = mode.Model ?? "";
 				values["reasoningeffort"] = mode.ReasoningEffort ?? "";
@@ -163,8 +165,11 @@ namespace NyoCoder
 				string prefix = key.Substring(0, dot + 1);
 				var provider = new LlmProvider { Name = key.Substring("provider.".Length, dot - "provider.".Length) };
 				provider.Type = GetConfigValue(prefix + "type", provider.Type);
-				provider.ServerUrl = configMap[key];
-				provider.ApiKey = GetConfigValue(prefix + "apikey");
+				if (!provider.IsChatGPT)
+				{
+					provider.ServerUrl = configMap[key];
+					provider.ApiKey = GetConfigValue(prefix + "apikey");
+				}
 				providers.Add(provider);
 			}
 			return providers;
@@ -178,8 +183,8 @@ namespace NyoCoder
 			{
 				string prefix = "provider." + provider.Name + ".";
 				SetConfigValue(prefix + "type", provider.Type);
-				configMap[prefix + "llmserver"] = provider.ServerUrl;
-				SetConfigValue(prefix + "apikey", provider.ApiKey);
+				configMap[prefix + "llmserver"] = provider.Endpoint;
+				if (!provider.IsChatGPT) SetConfigValue(prefix + "apikey", provider.ApiKey);
 			}
 			_providers = ReadProviders();
 		}
@@ -527,7 +532,8 @@ namespace NyoCoder
 
 		public static LlmProvider GetEmbeddingsProvider()
 		{
-			return GetProvider(GetConfigValue("embeddingsProvider"));
+			var provider = GetProvider(GetConfigValue("embeddingsProvider"));
+			return provider != null && provider.IsChatGPT ? null : provider;
 		}
 
 		public static string GetEmbeddingsModel()

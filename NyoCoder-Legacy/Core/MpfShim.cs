@@ -217,6 +217,7 @@ namespace Microsoft.VisualStudio.Shell
 
                 List<DialogPage> pages = new List<DialogPage>();
                 List<TabPage> ordered = new List<TabPage>();
+                TabPage requestedTab = null;
                 foreach (Type type in GetType().Assembly.GetTypes())
                 {
                     if (type.IsAbstract || !type.IsSubclassOf(typeof(DialogPage)))
@@ -229,15 +230,23 @@ namespace Microsoft.VisualStudio.Shell
                     // "BuildErrorHandlingOptionsPage" -> "Build Error Handling"; "OptionsPage" -> "Providers"
                     string title = System.Text.RegularExpressions.Regex.Replace(
                         type.Name.Replace("OptionsPage", string.Empty), "(?<=[a-z])(?=[A-Z])", " ");
+                    if (title == "Mcp")
+                        title = "MCP";
                     TabPage tab = new TabPage(title.Length == 0 ? "Providers" : title);
                     Control content = page.Control;
                     content.Dock = DockStyle.Fill;
                     tab.Controls.Add(content);
-                    // The requested page (Providers, from the menu item) goes first. Ordered in a
-                    // list because TabPages.Insert drops the page before the handle exists.
-                    ordered.Insert(type == optionsPageType ? 0 : ordered.Count, tab);
+                    ordered.Add(tab);
+                    if (type == optionsPageType)
+                        requestedTab = tab;
                 }
+                ordered.Sort(delegate(TabPage left, TabPage right)
+                {
+                    return StringComparer.CurrentCultureIgnoreCase.Compare(left.Text, right.Text);
+                });
                 tabs.TabPages.AddRange(ordered.ToArray());
+                if (requestedTab != null)
+                    tabs.SelectedTab = requestedTab;
 
                 Button ok = new Button();
                 ok.Text = "OK";

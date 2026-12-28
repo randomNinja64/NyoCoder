@@ -45,6 +45,8 @@
     <Compile Include="$(ProductDir)\Services\PlanFile.cs" />
     <Compile Include="$(ProductDir)\Services\ProcessRunner.cs" />
     <Compile Include="$(ProductDir)\Services\ProjectInstructions.cs" />
+    <Compile Include="$(ProductDir)\Services\ChatCompletionsProvider.cs" />
+    <Compile Include="$(ProductDir)\Services\ResponsesProvider.cs" />
     <Compile Include="$(ProductDir)\Services\SseStreamParser.cs" />
     <Compile Include="$(ProductDir)\Services\StepPlanner.cs" />
     <Compile Include="$(ProductDir)\Services\StopSignal.cs" />

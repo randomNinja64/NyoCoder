@@ -37,8 +37,14 @@ namespace NyoCoder
                 Field(null, "Provider:", WithButtons(_list, ActionButton("Add", AddProvider), _delete));
             }
 
-            _type.Items.Add("OpenAI-compatible Chat Completions");
-            _type.SelectedIndex = 0;
+            _type.DisplayMember = "Value";
+            _type.Items.Add(new KeyValuePair<string, string>("chat-completions", "OpenAI-compatible Chat Completions"));
+            _type.Items.Add(new KeyValuePair<string, string>("responses", "OpenAI-compatible Responses"));
+            _type.SelectionChangeCommitted += delegate
+            {
+                if (Selected != null && _type.SelectedItem is KeyValuePair<string, string> item)
+                    Selected.Type = item.Key;
+            };
             Field(null, "Type:", _type);
             Field(null, setup ? "URL:" : "LLM Server URL (http(s)://url/v1):", _url);
             Field(null, "API Key:", _key);
@@ -58,6 +64,12 @@ namespace NyoCoder
         {
             var provider = Selected;
             _delete.Enabled = _type.Enabled = _url.Enabled = _key.Enabled = provider != null;
+            string type = (provider?.Type ?? "").Trim();
+            if (type.Length == 0) type = "chat-completions";
+            _type.SelectedItem = null;
+            foreach (KeyValuePair<string, string> item in _type.Items)
+                if (string.Equals(item.Key, type, StringComparison.OrdinalIgnoreCase))
+                    _type.SelectedItem = item;
             _url.Text = provider != null ? provider.ServerUrl : "";
             _key.Text = provider != null ? provider.ApiKey : "";
         }

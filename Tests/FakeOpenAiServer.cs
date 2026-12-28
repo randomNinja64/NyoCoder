@@ -59,6 +59,7 @@ public sealed class FakeOpenAiServer : IDisposable
 {
     private sealed class ScriptedReply
     {
+        public string Events;
         public bool IsToolCall;
         public bool IsApiError;
         public int HttpStatus;
@@ -170,6 +171,15 @@ public sealed class FakeOpenAiServer : IDisposable
     {
         lock (_scriptGate)
             _script.Clear();
+    }
+
+    public void EnqueueEvents(params object[] events)
+    {
+        var stream = new StringBuilder();
+        foreach (object item in events)
+            stream.Append("data: ").Append(Newtonsoft.Json.JsonConvert.SerializeObject(item)).Append("\n\n");
+        lock (_scriptGate)
+            _script.Enqueue(new ScriptedReply { Events = stream.ToString() });
     }
 
     public void EnqueueContent(string content)
@@ -315,6 +325,12 @@ public sealed class FakeOpenAiServer : IDisposable
             return;
         }
 
+        if (path.EndsWith("/v1/responses", StringComparison.OrdinalIgnoreCase))
+        {
+            WriteSseChat(ctx);
+            return;
+        }
+
         if (path.IndexOf("/v1/chat/completions", StringComparison.OrdinalIgnoreCase) >= 0)
         {
             if (body.IndexOf(TitleRequestMarker, StringComparison.Ordinal) >= 0)
@@ -392,7 +408,12 @@ public sealed class FakeOpenAiServer : IDisposable
 
         using (Stream output = ctx.Response.OutputStream)
         {
-            if (scripted != null && scripted.IsApiError)
+            if (scripted != null && scripted.Events != null)
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(scripted.Events);
+                output.Write(bytes, 0, bytes.Length);
+            }
+            else if (scripted != null && scripted.IsApiError)
                 WriteApiErrorSse(output, scripted.Content);
             else if (scripted != null && scripted.IsToolCall)
                 WriteToolCallSse(output, scripted);

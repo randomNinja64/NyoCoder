@@ -182,6 +182,8 @@
     <Compile Include="Services\LLMClient.Compaction.cs" />
     <Compile Include="Services\LLMClient.Http.cs" />
     <Compile Include="Services\LLMClient.Request.cs" />
+    <Compile Include="Services\ChatCompletionsProvider.cs" />
+    <Compile Include="Services\ResponsesProvider.cs" />
     <Compile Include="Services\SseStreamParser.cs" />
     <Compile Include="Services\MessageDispatcher.cs" />
     <Compile Include="Services\ModeRegistry.cs" />

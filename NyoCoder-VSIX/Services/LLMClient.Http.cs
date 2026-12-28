@@ -10,7 +10,7 @@ namespace NyoCoder
 {
 public partial class LLMClient
 {
-    private LLMCompletionResponse SendHttpRequest(JObject payload, Action<string> outputCallback = null, Action<ToolHandler.ToolCall> toolCallCallback = null, Func<bool> stopRequested = null, Action startBlock = null)
+    private LLMCompletionResponse SendHttpRequest(LLMProvider api, JObject payload, Action<string> outputCallback = null, Action<ToolHandler.ToolCall> toolCallCallback = null, Func<bool> stopRequested = null, Action startBlock = null)
     {
         string llmEndpoint = provider.ServerUrl.Trim().TrimEnd('/');
         string apiKey = provider.ApiKey;
@@ -29,7 +29,7 @@ public partial class LLMClient
                 return completionResponse;
             }
 
-            var request = (HttpWebRequest)WebRequest.Create(llmEndpoint + "/chat/completions");
+            var request = (HttpWebRequest)WebRequest.Create(llmEndpoint + api.Endpoint);
             request.Method = "POST";
             request.ContentType = "application/json";
             request.Headers.Add("Authorization", "Bearer " + apiKey);
@@ -51,15 +51,7 @@ public partial class LLMClient
                 using (var responseStream = httpResponse.GetResponseStream())
                 using (var reader = new StreamReader(responseStream, Encoding.UTF8))
                 {
-                    Action<string> onReasoningChunk;
-                    Action<int> onReasoningSummary;
-                    SseStreamParser.CreateReasoningCallbacks(outputCallback, startBlock, out onReasoningChunk, out onReasoningSummary);
-
-                    completionResponse = SseStreamParser.Parse(
-                        reader, outputCallback, toolCallCallback, stopRequested, abort,
-                        onReasoningChunk: onReasoningChunk,
-                        onReasoningSummary: onReasoningSummary,
-                        startBlock: startBlock);
+                    completionResponse = api.ReadResponse(reader, outputCallback, toolCallCallback, stopRequested, startBlock, abort);
                 }
             }
         }
@@ -74,7 +66,7 @@ public partial class LLMClient
             // Try curl fallback for HTTPS connection errors
             if (TlsCurlFallback.CanAttempt(llmEndpoint, CurlClient.GetCurlPath(), ex))
             {
-                return CurlClient.SendRequest(llmEndpoint, apiKey, payload, outputCallback, toolCallCallback, stopRequested, startBlock);
+                return CurlClient.SendRequest(api, llmEndpoint, apiKey, payload, outputCallback, toolCallCallback, stopRequested, startBlock);
             }
 
             string errorMsg = "Error sending request: " + ex.Message;

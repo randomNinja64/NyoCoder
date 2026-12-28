@@ -20,7 +20,7 @@ On first use, if `%APPDATA%\NyoCoder\NyoCoder.ini` does not exist, a setup wizar
 
 - **Providers**
   - **Provider** - Add or delete providers
-  - **Type** - API type (default OpenAI-compatible Chat Completions)
+  - **Type** - API type (types: **OpenAI-compatible Chat Completions** (`chat-completions`), **OpenAI-compatible Responses** (`responses`); default `chat-completions`)
   - **API Key** - API key (if required)
   - **LLM Server** - Server URL (e.g. `http://127.0.0.1:8080/v1`)
 - **Context**

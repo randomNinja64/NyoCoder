@@ -142,7 +142,7 @@ namespace NyoCoder
                 string output = "";
                 var input = ": heartbeat\n" + Chunk(new { content = "hel" }) +
                     Chunk(new { content = "lo" }, "stop") + "data: [DONE]\n" + Chunk(new { content = "ignored" });
-                var result = SseStreamParser.Parse(new StringReader(input), s => output += s, null, () => false);
+                var result = new ChatCompletionsProvider.ChatStream().Parse(new StringReader(input), s => output += s, null, () => false);
                 Equal("hello", output, "chunks");
                 Equal(output, result.Content, "response");
                 Equal("stop", result.FinishReason, "finish");
@@ -160,7 +160,7 @@ namespace NyoCoder
                     function = new { arguments = "\"a\"}" } } }
                     }, "tool_calls");
                 string streamed = "";
-                var result = SseStreamParser.Parse(new StringReader(input), null,
+                var result = new ChatCompletionsProvider.ChatStream().Parse(new StringReader(input), null,
                     call => streamed += call.Arguments, () => false);
                 var tool = result.ToolCalls.Single();
                 Equal("abc", tool.Id, "id");
@@ -172,7 +172,7 @@ namespace NyoCoder
             {
                 string thinking = "";
                 var input = Chunk(new { reasoning_content = "step" }) + Chunk(new { content = "answer" });
-                var result = SseStreamParser.Parse(new StringReader(input), s => { }, null,
+                var result = new ChatCompletionsProvider.ChatStream().Parse(new StringReader(input), s => { }, null,
                     () => false, onReasoningChunk: s => thinking += s);
                 Contains(thinking, "step", "thinking");
                 Contains(thinking, "[/thinking]", "closed");
@@ -181,14 +181,35 @@ namespace NyoCoder
             Run("chat.api_error", () =>
             {
                 string output = "";
-                SseStreamParser.Parse(new StringReader("data: {\"error\":{\"message\":\"quota\"}}\n"),
+                new ChatCompletionsProvider.ChatStream().Parse(new StringReader("data: {\"error\":{\"message\":\"quota\"}}\n"),
                     s => output += s, null, () => false);
                 Contains(output, "quota", "error visible");
+            });
+            Run("chat.responses_reasoning_and_images", () =>
+            {
+                var api = new ResponsesProvider();
+                var messages = new System.Collections.Generic.List<LLMClient.ChatMessage>
+                {
+                    new LLMClient.ChatMessage("user", "look") { Image = "abc" },
+                    new LLMClient.ChatMessage("tool", "image") { Image = "def", ImageMime = "image/jpeg", ToolCallId = "id" }
+                };
+                var body = new JObject();
+                api.BuildRequest(body, "prompt", messages, "high", true);
+                Equal("auto", (string)body["reasoning"]["summary"], "summary");
+                Equal("high", (string)body["reasoning"]["effort"], "effort");
+                Equal("data:image/png;base64,abc", (string)body["input"][0]["content"][1]["image_url"], "user image");
+                Equal("data:image/jpeg;base64,def", (string)body["input"][1]["output"][1]["image_url"], "tool image");
+                body = new JObject();
+                api.BuildRequest(body, "prompt", messages, "high", false);
+                True(body["reasoning"]["summary"] == null, "hidden");
+                body = new JObject();
+                api.BuildRequest(body, "prompt", messages, "none", true);
+                True(body["reasoning"]["summary"] == null, "disabled");
             });
             Run("chat.stop", () =>
             {
                 bool stopped = false;
-                var result = SseStreamParser.Parse(new StringReader(Chunk(new { content = "late" })),
+                var result = new ChatCompletionsProvider.ChatStream().Parse(new StringReader(Chunk(new { content = "late" })),
                     null, null, () => true, () => stopped = true);
                 True(stopped, "abort callback");
                 Equal("stopped", result.FinishReason, "finish");

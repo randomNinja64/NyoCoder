@@ -1,3 +1,4 @@
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -42,7 +43,9 @@ public partial class LLMClient
     // A title can still be running when the next turn switches providers.
     internal LLMClient CreateTitleClient()
     {
-        return new LLMClient(provider.ServerUrl, provider.ApiKey, model);
+        var title = new LLMClient(provider.ServerUrl, provider.ApiKey, model);
+        title.provider.Type = provider.Type;
+        return title;
     }
 
     public static LLMClient CreateFromConfig(string modeId = ModeIds.Agent)
@@ -87,6 +90,7 @@ public partial class LLMClient
         public string Image;
         public string ImageMime;
         public List<ToolHandler.ToolCall> ToolCalls;
+        internal JArray ReasoningItems;
         public string ToolCallId;
 
         public ChatMessage()
@@ -111,6 +115,7 @@ public partial class LLMClient
     {
         public string Content;
         public List<ToolHandler.ToolCall> ToolCalls;
+        internal JArray ReasoningItems;
         public string FinishReason;
 
         public LLMCompletionResponse(string content, List<ToolHandler.ToolCall> toolCalls, string finishReason)
@@ -118,6 +123,7 @@ public partial class LLMClient
             Content = content;
             ToolCalls = toolCalls ?? new List<ToolHandler.ToolCall>();
             FinishReason = finishReason;
+            ReasoningItems = null;
         }
     }
 
@@ -299,6 +305,8 @@ public partial class LLMClient
                 return;
             }
 
+            if (response.FinishReason == "request_failed") return;
+
             if (response.ToolCalls != null && response.ToolCalls.Count > 0)
             {
                 // Add assistant tool call message
@@ -307,7 +315,8 @@ public partial class LLMClient
                     Role = "assistant",
                     // Keep any text the model sent alongside the calls so it stays in history.
                     Content = response.Content ?? string.Empty,
-                    ToolCalls = response.ToolCalls
+                    ToolCalls = response.ToolCalls,
+                    ReasoningItems = response.ReasoningItems
                 };
                 this.Conversation.Add(assistantCall);
 
@@ -720,7 +729,7 @@ public partial class LLMClient
         return images > 0;
     }
 
-    private static bool IsRole(ChatMessage message, string role)
+    internal static bool IsRole(ChatMessage message, string role)
     {
         return string.Equals(message.Role, role, StringComparison.OrdinalIgnoreCase);
     }

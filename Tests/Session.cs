@@ -196,14 +196,14 @@ namespace NyoCoder
                     new {index=1,id="b",function=new {name="second",arguments="B"}} }
                 }) +
                     Chunk(new { tool_calls = new[] { new { index = 1, function = new { arguments = "2" } }, new { index = 0, function = new { arguments = "1" } } } });
-                var calls = SseStreamParser.Parse(new StringReader(input), null, null, () => false).ToolCalls;
+                var calls = new ChatCompletionsProvider.ChatStream().Parse(new StringReader(input), null, null, () => false).ToolCalls;
                 return calls.Single(c => c.Id == "a").Arguments == "A1" && calls.Single(c => c.Id == "b").Arguments == "B2";
             });
-            Check("chat.malformed_frame", () => SseStreamParser.Parse(new StringReader("data: xxx\n" + Chunk(new { content = "ok" })), s => { }, null, () => false).Content == "ok");
+            Check("chat.malformed_frame", () => new ChatCompletionsProvider.ChatStream().Parse(new StringReader("data: xxx\n" + Chunk(new { content = "ok" })), s => { }, null, () => false).Content == "ok");
             Check("chat.hidden_reasoning", () =>
             {
                 int secs = 0;
-                var result = SseStreamParser.Parse(new StringReader(Chunk(new { reasoning = "secret" })), null, null, () => false, onReasoningSummary: s => secs = s);
+                var result = new ChatCompletionsProvider.ChatStream().Parse(new StringReader(Chunk(new { reasoning = "secret" })), null, null, () => false, onReasoningSummary: s => secs = s);
                 return secs >= 1 && result.Content == "";
             });
         }

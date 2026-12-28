@@ -65,7 +65,7 @@ namespace NyoCoder
         /// the JSON body to disk. Used as a fallback when .NET's HttpWebRequest fails on HTTPS.
         /// </summary>
         public static LLMClient.LLMCompletionResponse SendRequest(
-            string serverUrl, string apiKey, JObject payload,
+            LLMProvider api, string serverUrl, string apiKey, JObject payload,
             Action<string> outputCallback,
             Action<ToolHandler.ToolCall> toolCallCallback,
             Func<bool> stopRequested,
@@ -80,7 +80,7 @@ namespace NyoCoder
                     + " -H \"Content-Type: application/json\""
                     + " -H \"Authorization: Bearer " + apiKey + "\""
                     + " --data-binary \"@\\\\.\\pipe\\" + pipeName + "\""
-                    + " \"" + serverUrl + "/chat/completions\"";
+                    + " \"" + serverUrl + api.Endpoint + "\"";
 
                 LLMClient.LLMCompletionResponse parsed = default(LLMClient.LLMCompletionResponse);
                 bool parsedReceived = false;
@@ -91,16 +91,7 @@ namespace NyoCoder
                     jsonBytes,
                     stdoutConsumer: reader =>
                     {
-                        Action<string> onReasoningChunk;
-                        Action<int> onReasoningSummary;
-                        SseStreamParser.CreateReasoningCallbacks(
-                            outputCallback, startBlock, out onReasoningChunk, out onReasoningSummary);
-
-                        parsed = SseStreamParser.Parse(
-                            reader, outputCallback, toolCallCallback, stopRequested,
-                            onReasoningChunk: onReasoningChunk,
-                            onReasoningSummary: onReasoningSummary,
-                            startBlock: startBlock);
+                        parsed = api.ReadResponse(reader, outputCallback, toolCallCallback, stopRequested, startBlock);
                         parsedReceived = true;
                     });
 

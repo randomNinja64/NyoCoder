@@ -180,6 +180,86 @@ namespace NyoCoder
                 }
                 finally { ModeRegistry.Save(original, custom); }
             });
+            Func<string, LLMClient> configured = type =>
+            {
+                string name = ModeRegistry.Get(ModeIds.Agent).Provider;
+                ConfigHandler.SetProviders(new[] { new LlmProvider { Name = string.IsNullOrEmpty(name) ? "fixture" : name,
+                    Type = type, ServerUrl = url, ApiKey = "fixture-key" } });
+                return new LLMClient();
+            };
+            request("unknown_provider_type", () =>
+            {
+                var llm = configured("typo");
+                string before = server.LastBody;
+                string output = "";
+                llm.ProcessConversation("unsupported type", null, s => output += s);
+                Contains(output, "Unknown provider type: typo", "configuration error");
+                return server.LastBody == before && !llm.Conversation.Any(m => m.Role == "assistant");
+            });
+            request("blank_provider_type", () =>
+            {
+                server.EnqueueContent("ok");
+                configured("  ").ProcessConversation("default", null, s => { });
+                return server.LastPath == "/v1/chat/completions";
+            });
+            var done = new { type = "response.completed" };
+            request("responses_history", () =>
+            {
+                var llm = configured(" Responses ");
+                var message = new { type = "message", content = new[] { new { type = "output_text", text = "first" } } };
+                server.EnqueueEvents(new { type = "response.reasoning_summary_text.delta", delta = "reason" },
+                    new { type = "response.output_text.delta", delta = "first" },
+                    new { type = "response.completed", response = new { output = new[] { message } } });
+                llm.ProcessConversation("one", null, s => { }, context: "editor context");
+                server.EnqueueEvents(new { type = "response.completed", response = new { output = new[] { message } } });
+                llm.ProcessConversation("two", null, s => { });
+                Equal("/v1/responses", server.LastPath, "path");
+                Equal("Bearer fixture-key", server.LastAuthorization, "auth");
+                var body = JObject.Parse(server.LastBody);
+                True(!(bool)body["store"] && (bool)body["stream"] && body["previous_response_id"] == null, "stateless");
+                True(body["instructions"] != null && body["messages"] == null, "instructions");
+                True(body["tools"].Any() && body["tools"].All(t => (string)t["type"] == "function"
+                    && t["name"] != null && t["function"] == null && !(bool)t["strict"]), "local functions");
+                var input = (JArray)body["input"];
+                True(input.Count == 3 && input.All(m => (string)m["type"] == "message"), "typed history");
+                Contains((string)input[0]["content"], "editor context", "context");
+                Equal("first", (string)input[1]["content"], "assistant text once");
+                Equal("first", llm.Conversation.Last().Content, "completed-only output");
+                server.EnqueueEvents(new { type = "response.output_text.delta", delta = "A title" }, done);
+                return llm.CreateTitleClient().GenerateTitle("one", "first") == "A title";
+            });
+            request("responses_tool_loop", () =>
+            {
+                string file = Path.Combine(root, "responses.txt");
+                File.WriteAllText(file, "fixture text");
+                string args = JObject.FromObject(new { file_path = file }).ToString();
+                var reasoning = new { type = "reasoning", encrypted_content = "opaque" };
+                var call = new { type = "function_call", call_id = "read1", name = "read_file", arguments = "" };
+                server.EnqueueEvents(new { type = "response.output_item.done", output_index = 0, item = reasoning },
+                    new { type = "response.output_item.added", output_index = 1, item = call },
+                    new { type = "response.function_call_arguments.delta", output_index = 1, delta = args.Substring(0, 2) },
+                    new { type = "response.function_call_arguments.done", output_index = 1, arguments = args }, done);
+                server.EnqueueEvents(new { type = "response.output_text.delta", delta = "done" }, done);
+                var llm = configured("responses");
+                llm.ProcessConversation("read", null, s => { });
+                var input = JObject.Parse(server.LastBody)["input"];
+                Equal("opaque", (string)input[1]["encrypted_content"], "reasoning replay");
+                Equal(args, (string)input[2]["arguments"], "arguments");
+                Equal("function_call_output", (string)input.Last["type"], "tool output");
+                Equal("read1", (string)input.Last["call_id"], "call ID");
+                Contains((string)input.Last["output"], "fixture text", "read result");
+                return llm.Conversation.Last().Content == "done";
+            });
+            request("responses_incomplete", () =>
+            {
+                server.EnqueueEvents(new { type = "response.output_item.added",
+                    item = new { type = "function_call", call_id = "skip", name = "read_file", arguments = "{}" } },
+                    new { type = "response.incomplete", response = new { incomplete_details = new { reason = "limit" } } });
+                var llm = configured("responses");
+                string output = "";
+                llm.ProcessConversation("read", null, s => output += s);
+                return output.Contains("limit") && !llm.Conversation.Any(m => m.Role == "tool");
+            });
             request("content", () =>
             {
                 server.EnqueueContent("test response");

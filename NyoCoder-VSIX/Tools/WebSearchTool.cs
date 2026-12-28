@@ -603,12 +603,15 @@ namespace NyoCoder
             string output = "";
             exitCode = 0;
 
-            // SearXNG > Firecrawl > DDG > Wiby
+            // SearXNG > configured Firecrawl > keyless Firecrawl > DDG > Wiby
             if (!TextNormalization.IsNullOrWhiteSpace(searxngInstance))
                 output = RunSearXNGSearch(query, searxngInstance, maxSearchResults, out exitCode);
 
             if (TextNormalization.IsNullOrWhiteSpace(output) && !TextNormalization.IsNullOrWhiteSpace(firecrawlEndpoint))
                 output = RunFirecrawlSearch(query, firecrawlEndpoint, firecrawlApiKey, maxSearchResults, out exitCode);
+
+            if (TextNormalization.IsNullOrWhiteSpace(output))
+                output = RunFirecrawlSearch(query, "https://api.firecrawl.dev", null, maxSearchResults, out exitCode);
 
             if (TextNormalization.IsNullOrWhiteSpace(output))
                 output = RunDDGSearch(query, maxSearchResults, out exitCode);

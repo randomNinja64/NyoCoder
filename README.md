@@ -143,7 +143,7 @@ Custom modes are listed below the built in modes in the "Mode" dropdown.
 - **read_website** - reads a webpage as Title/Description, body text (image alt+src kept), and a Links section with a configurable cap
 - **remove_skill** - deletes a skill directory
 - **run_shell_command** - executes a shell command on the host system and returns its output
-- **run_web_search** - searches the web using SearXNG, with Firecrawl, DDG, and Wiby as fallbacks (Relies on curl.exe in the extension's directory, included with the release but not with source)
+- **run_web_search** - searches the web using SearXNG, with Firecrawl (self-hosted then official), DDG, and Wiby as fallbacks (Relies on curl.exe in the extension's directory, included with the release but not with source)
 - **search_replace** - makes targeted changes to a file via a list of exact old_string/new_string edits
 - **view_skill** - loads a skill's `SKILL.md` (and optional linked files) from `%APPDATA%\NyoCoder\skills`
 - **write_file** - writes content to a local file

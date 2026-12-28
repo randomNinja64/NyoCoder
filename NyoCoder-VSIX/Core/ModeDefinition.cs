@@ -12,6 +12,9 @@ namespace NyoCoder
     public class ModeDefinition
     {
         public string Id { get; set; }
+        public string Provider { get; set; }
+        public string Model { get; set; }
+        public string ReasoningEffort { get; set; }
         public string DisplayName { get; set; }
         /// <summary>Empty for built-ins means use embedded default prompt.</summary>
         public string SystemPrompt { get; set; }
@@ -24,16 +27,10 @@ namespace NyoCoder
 
         public ModeDefinition Clone()
         {
-            return new ModeDefinition
-            {
-                Id = Id,
-                DisplayName = DisplayName,
-                SystemPrompt = SystemPrompt,
-                ToolPolicy = ToolPolicy,
-                Tools = Tools != null ? (string[])Tools.Clone() : null,
-                IsBuiltIn = IsBuiltIn,
-                MaxBackgroundJobs = MaxBackgroundJobs
-            };
+            var copy = (ModeDefinition)MemberwiseClone();
+            if (Tools != null)
+                copy.Tools = (string[])Tools.Clone();
+            return copy;
         }
     }
 }

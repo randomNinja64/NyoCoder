@@ -13,10 +13,8 @@ namespace NyoCoder
         private RadioButton rbSymbol;
         private RadioButton rbOff;
 
-        private TextBox txtEndpoint;
+        private ComboBox provider;
         private TextBox txtModel;
-        private Button btnModelList;
-        private TextBox txtApiKey;
         private NumericUpDown numChunkLines;
         private NumericUpDown numMaxChars;
         private NumericUpDown numMaxChunksTotal;
@@ -62,43 +60,13 @@ namespace NyoCoder
             modePanel.Controls.Add(rbSymbol);
             modePanel.Controls.Add(rbOff);
 
-            Label lblEndpoint = new Label { AutoSize = true, Text = "Embeddings endpoint (OpenAI-compatible; blank = use default LLM server):" };
-            txtEndpoint = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right };
+            Label lblProvider = new Label { AutoSize = true, Text = "Embeddings provider:" };
+            provider = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left | AnchorStyles.Right };
+            VisibleChanged += delegate { if (Visible) RefreshProviders(provider.Text); };
 
             Label lblModel = new Label { AutoSize = true, Text = "Embeddings model:" };
-            txtModel = new TextBox
-            {
-                Anchor = AnchorStyles.Left | AnchorStyles.Right,
-                Margin = new Padding(0, 0, 6, 0)
-            };
-            btnModelList = new Button
-            {
-                Text = "Model List",
-                AutoSize = true,
-                Anchor = AnchorStyles.Left,
-                Margin = new Padding(0),
-                FlatStyle = FlatStyle.System
-            };
-            btnModelList.Click += OnModelListClick;
-
-            TableLayoutPanel modelRow = new TableLayoutPanel
-            {
-                AutoSize = true,
-                AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                ColumnCount = 2,
-                RowCount = 1,
-                Anchor = AnchorStyles.Left | AnchorStyles.Right,
-                Margin = new Padding(0),
-                Padding = new Padding(0)
-            };
-            modelRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            modelRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            modelRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            modelRow.Controls.Add(txtModel, 0, 0);
-            modelRow.Controls.Add(btnModelList, 1, 0);
-
-            Label lblApiKey = new Label { AutoSize = true, Text = "Embeddings API key (optional; blank = use default API key):" };
-            txtApiKey = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, UseSystemPasswordChar = true };
+            txtModel = new TextBox();
+            Control modelRow = ModelRow(txtModel, () => provider.SelectedItem as LlmProvider);
 
             Label lblChunkLines = new Label { AutoSize = true, Text = "Chunk size (lines per embedding chunk):" };
             numChunkLines = new NumericUpDown
@@ -155,12 +123,10 @@ namespace NyoCoder
             AddRow(modePanel, new Padding(0, 0, 0, 12), false);
 
             AddRow(MakeSectionTitle("Embeddings:"), new Padding(0, 0, 0, 12), false);
-            AddRow(lblEndpoint, new Padding(0, 0, 0, 4), true);
-            AddRow(txtEndpoint, new Padding(0, 0, 0, 12), false);
+            AddRow(lblProvider, new Padding(0, 0, 0, 4), true);
+            AddRow(provider, new Padding(0, 0, 0, 12), false);
             AddRow(lblModel, new Padding(0, 0, 0, 4), true);
             AddRow(modelRow, new Padding(0, 0, 0, 12), false);
-            AddRow(lblApiKey, new Padding(0, 0, 0, 4), true);
-            AddRow(txtApiKey, new Padding(0, 0, 0, 12), false);
             AddRow(lblChunkLines, new Padding(0, 0, 0, 4), true);
             AddRow(numChunkLines, new Padding(0, 0, 0, 12), false);
             AddRow(lblMaxChars, new Padding(0, 0, 0, 4), true);
@@ -203,22 +169,18 @@ namespace NyoCoder
             }
         }
 
-        public string Endpoint
+        private void RefreshProviders(string name)
         {
-            get { return txtEndpoint.Text != null ? txtEndpoint.Text.Trim() : string.Empty; }
-            set { txtEndpoint.Text = value ?? string.Empty; }
+            var providers = OptionsPageHost.AvailableProviders;
+            PopulateProviders(provider, providers, name);
+            if (provider.SelectedIndex < 0 && providers.Count == 1)
+                provider.SelectedIndex = 0;
         }
 
         public string Model
         {
             get { return txtModel.Text != null ? txtModel.Text.Trim() : string.Empty; }
             set { txtModel.Text = value ?? string.Empty; }
-        }
-
-        public string ApiKey
-        {
-            get { return txtApiKey.Text != null ? txtApiKey.Text.Trim() : string.Empty; }
-            set { txtApiKey.Text = value ?? string.Empty; }
         }
 
         public int ChunkLines
@@ -253,9 +215,8 @@ namespace NyoCoder
 
         public override void LoadFromConfig()
         {
-            Endpoint = ConfigHandler.GetEmbeddingsEndpointRaw();
+            RefreshProviders(ConfigHandler.GetConfigValue("embeddingsProvider"));
             Model = ConfigHandler.GetEmbeddingsModel();
-            ApiKey = ConfigHandler.GetEmbeddingsApiKeyRaw();
             IndexOnSolutionOpen = ConfigHandler.GetIndexOnSolutionOpen();
             IndexOnSave = ConfigHandler.GetIndexOnSave();
             ChunkLines = ConfigHandler.GetIndexChunkLines();
@@ -270,44 +231,13 @@ namespace NyoCoder
         public override void SaveToConfig()
         {
             ConfigHandler.SetIndexingMode(Mode);
-            ConfigHandler.SetConfigValue("embeddingsEndpoint", Endpoint);
+            ConfigHandler.SetConfigValue("embeddingsProvider", provider.Text);
             ConfigHandler.SetConfigValue("embeddingsModel", Model);
-            ConfigHandler.SetConfigValue("embeddingsApiKey", ApiKey);
             ConfigHandler.SetConfigValue("indexOnSolutionOpen", IndexOnSolutionOpen ? "1" : "0");
             ConfigHandler.SetConfigValue("indexOnSave", IndexOnSave ? "1" : "0");
             ConfigHandler.SetIndexChunkLines(ChunkLines);
             ConfigHandler.SetEmbeddingsMaxChars(MaxEmbedChars);
             ConfigHandler.SetIndexMaxChunksTotal(MaxChunksTotal);
-        }
-
-        private void OnModelListClick(object sender, EventArgs e)
-        {
-            string baseUrl = Endpoint;
-            if (string.IsNullOrEmpty(baseUrl))
-                baseUrl = ConfigHandler.GetLlmServer();
-            if (baseUrl != null)
-                baseUrl = baseUrl.Trim();
-
-            if (string.IsNullOrEmpty(baseUrl))
-            {
-                MessageBox.Show(
-                    this,
-                    "Enter an embeddings endpoint (or configure an LLM server) before listing models.",
-                    "Model List",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-                return;
-            }
-
-            string apiKey = ApiKey;
-            if (string.IsNullOrEmpty(apiKey))
-                apiKey = ConfigHandler.GetApiKey();
-
-            using (ModelChooserDialog dialog = new ModelChooserDialog(baseUrl, apiKey, Model))
-            {
-                if (dialog.ShowDialog(this) == DialogResult.OK && !string.IsNullOrEmpty(dialog.SelectedModel))
-                    Model = dialog.SelectedModel;
-            }
         }
 
         // ── Behavior ───────────────────────────────────────────────────

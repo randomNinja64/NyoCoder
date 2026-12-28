@@ -254,7 +254,7 @@ namespace NyoCoder
             // For new sessions, validate config, create LLM client, and clear output
             if (isNewSession)
             {
-                LLMClient newClient = LLMClient.CreateFromConfig();
+                LLMClient newClient = LLMClient.CreateFromConfig(modeId);
                 if (newClient == null)
                 {
                     session.Context.EndRun();

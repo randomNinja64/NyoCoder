@@ -23,7 +23,6 @@ namespace NyoCoder
         /// <summary>Number of inputs sent per request when embedding many chunks.</summary>
         public const int BatchSize = 32;
 
-        private readonly string _endpoint;
         private readonly string _apiKey;
         private readonly string _model;
         private readonly int _maxChars;
@@ -35,7 +34,7 @@ namespace NyoCoder
 
         public EmbeddingsClient(string endpoint, string apiKey, string model, int maxChars)
         {
-            _endpoint = (endpoint ?? string.Empty).Trim();
+            Endpoint = (endpoint ?? string.Empty).Trim();
             _apiKey = apiKey ?? string.Empty;
             _model = (model ?? string.Empty).Trim();
             _maxChars = maxChars > 0 ? maxChars : 2048;
@@ -47,16 +46,18 @@ namespace NyoCoder
         /// </summary>
         public static EmbeddingsClient CreateFromConfig()
         {
-            string endpoint = ConfigHandler.GetEmbeddingsEndpoint();
+            var provider = ConfigHandler.GetEmbeddingsProvider();
             string model = ConfigHandler.GetEmbeddingsModel();
-            if (TextNormalization.IsNullOrWhiteSpace(endpoint) || TextNormalization.IsNullOrWhiteSpace(model))
+            if (provider == null || TextNormalization.IsNullOrWhiteSpace(provider.ServerUrl) || TextNormalization.IsNullOrWhiteSpace(model))
                 return null;
             return new EmbeddingsClient(
-                endpoint,
-                ConfigHandler.GetEmbeddingsApiKey(),
+                provider.ServerUrl,
+                provider.ApiKey,
                 model,
                 ConfigHandler.GetEmbeddingsMaxChars());
         }
+
+        internal string Endpoint { get; private set; }
 
         /// <summary>Embeds a single text, returning its vector (or null on failure).</summary>
         public float[] Embed(string text)
@@ -99,7 +100,7 @@ namespace NyoCoder
 
                 string error;
                 string json = JsonHttpClient.Send(
-                    _endpoint.TrimEnd('/') + "/embeddings", _apiKey, payload.ToString(Formatting.None), 120000, out error);
+                    Endpoint.TrimEnd('/') + "/embeddings", _apiKey, payload.ToString(Formatting.None), 120000, out error);
                 if (json == null)
                     throw new EmbeddingsException("Embeddings request failed: " + error);
 

@@ -136,6 +136,50 @@ namespace NyoCoder
                 using (new ChatContext { IsShown = false }.Enter()) return test();
             });
             request("models", () => ModelsClient.ListModels(url, "fixture-key").Contains("test-model"));
+            request("mode_providers", () =>
+            {
+                ConfigHandler.SetProviders(new[]
+                {
+                    new LlmProvider { Name = "first", ServerUrl = url, ApiKey = "key-a" },
+                    new LlmProvider { Name = "second", ServerUrl = server.BaseUrl + "/other/v1", ApiKey = "key-b" }
+                });
+                ModeRegistry.GetEditableSnapshot(out var original, out var custom);
+                var modes = new Dictionary<string, ModeDefinition>(original);
+                var agent = modes[ModeIds.Agent] = ModeRegistry.Get(ModeIds.Agent);
+                agent.Provider = "first";
+                agent.Model = "agent-model";
+                agent.ReasoningEffort = "";
+                var plan = modes[ModeIds.Plan] = ModeRegistry.Get(ModeIds.Plan);
+                plan.Provider = "Second";
+                plan.Model = "plan-model";
+                plan.ReasoningEffort = "high";
+                try
+                {
+                    ModeRegistry.Save(modes, custom);
+                    ModeRegistry.Reload();
+                    var values = ConfigHandler.GetAllValues(ModeIds.Plan).ToDictionary(p => p.Key, p => p.Value);
+                    Equal("key-b", values["apiKey"], "tool key");
+                    True(!values.ContainsValue("key-a"), "other provider keys excluded");
+                    var llm = new LLMClient();
+                    server.EnqueueContent("plan");
+                    llm.ProcessConversation("plan", null, s => { }, modeId: ModeIds.Plan);
+                    Equal("/other/v1/chat/completions", server.LastPath, "plan path");
+                    Equal("Bearer key-b", server.LastAuthorization, "plan key");
+                    Equal("plan-model", (string)JObject.Parse(server.LastBody)["model"], "plan model");
+                    Equal("high", (string)JObject.Parse(server.LastBody)["reasoning_effort"], "plan effort");
+                    server.EnqueueContent("done");
+                    llm.ProcessConversation("execute", null, s => { });
+                    Equal("/v1/chat/completions", server.LastPath, "agent path");
+                    Equal("Bearer key-a", server.LastAuthorization, "agent key");
+                    Equal("agent-model", (string)JObject.Parse(server.LastBody)["model"], "agent model");
+                    True(JObject.Parse(server.LastBody)["reasoning_effort"] == null, "agent uses API default");
+                    ConfigHandler.SetProviders(new[] { ConfigHandler.GetProvider("second") });
+                    string output = "";
+                    llm.ProcessConversation("missing", null, s => output += s);
+                    return output.Contains("Select a provider") && server.LastAuthorization == "Bearer key-a";
+                }
+                finally { ModeRegistry.Save(original, custom); }
+            });
             request("content", () =>
             {
                 server.EnqueueContent("test response");
@@ -253,7 +297,12 @@ namespace NyoCoder
                 try
                 {
                     ConfigHandler.SetIndexingMode(IndexingMode.Semantic);
-                    ConfigHandler.SetConfigValue("embeddingsEndpoint", url);
+                    ConfigHandler.SetProviders(new[]
+                    {
+                        new LlmProvider { Name = "chat", ServerUrl = server.BaseUrl + "/other/v1" },
+                        new LlmProvider { Name = "vectors", ServerUrl = url, ApiKey = "fixture-key" }
+                    });
+                    ConfigHandler.SetConfigValue("embeddingsProvider", "vectors");
                     ConfigHandler.SetConfigValue("embeddingsModel", "embed");
                     WaitForIndex(CodebaseIndexer.RequestFullIndex);
                     var index = CodebaseIndex.GetCurrent();
@@ -262,6 +311,10 @@ namespace NyoCoder
                     WaitForIndex(() => CodebaseIndexer.RequestIndexFile(path));
                     WaitForIndex(CodebaseIndexer.RequestReconcile);
                     Equal(before, server.EmbeddingsInputs.Count, "unchanged inputs");
+                    ConfigHandler.SetConfigValue("embeddingsProvider", "chat");
+                    WaitForIndex(() => CodebaseIndexer.RequestIndexFile(path));
+                    Equal(before + 2, server.EmbeddingsInputs.Count, "changed endpoint rebuilds all vectors");
+                    before = server.EmbeddingsInputs.Count;
                     File.WriteAllText(path, "class Replacement {}");
                     WaitForIndex(() => CodebaseIndexer.RequestIndexFile(path));
                     CodebaseIndex.Invalidate();

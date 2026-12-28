@@ -32,12 +32,12 @@ namespace NyoCoder
         }
 
         public void GetProperties(ref object propertiesObject) { propertiesObject = null; }
-        public void OnOK() { _page.SaveSettingsToStorage(); }
-        public void OnCancel()
+        public void OnOK()
         {
-            var mcp = _page.Control as McpOptionsPageHost;
-            if (mcp != null) mcp.EndPreview();
+            _page.SaveSettingsToStorage();
+            _page.Close();
         }
+        public void OnCancel() { _page.Close(); }
         public void OnHelp() { }
     }
 

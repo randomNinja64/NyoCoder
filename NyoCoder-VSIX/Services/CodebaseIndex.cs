@@ -29,6 +29,7 @@ namespace NyoCoder
     {
         public string SolutionKey;
         public string EmbeddingsModel;
+        public string EmbeddingsEndpoint;
         /// <summary>Chunk settings the vectors were built with; a sweep re-chunks every file when they change.</summary>
         public int IndexChunkLines;
         public int IndexChunkOverlap;
@@ -38,6 +39,11 @@ namespace NyoCoder
         public DateTime LastIndexedUtc;
         public Dictionary<string, IndexFileEntry> Files =
             new Dictionary<string, IndexFileEntry>(StringComparer.OrdinalIgnoreCase);
+
+        internal bool MatchesEmbeddings(string model, string endpoint)
+        {
+            return EmbeddingsModel == model && EmbeddingsEndpoint == endpoint;
+        }
     }
 
     /// <summary>

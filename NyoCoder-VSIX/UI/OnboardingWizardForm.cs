@@ -137,7 +137,7 @@ namespace NyoCoder
             AcceptButton = _btnNext;
             CancelButton = _btnCancel;
 
-            var general = CreateHost(new OptionsPageHost());
+            var general = CreateHost(new OptionsPageHost(true));
             var context = CreateHost(new ContextOptionsPageHost());
             var buildErrors = CreateHost(new BuildErrorHandlingOptionsPageHost());
             var indexing = CreateHost(new IndexingOptionsPageHost());
@@ -154,7 +154,7 @@ namespace NyoCoder
 
             _stepTitles = new[]
             {
-                "General",
+                "Provider",
                 "Context",
                 "Build Error Handling",
                 "Indexing"
@@ -272,6 +272,7 @@ namespace NyoCoder
 
         private void OnNextClick(object sender, EventArgs e)
         {
+            if (_stepIndex == 0 && !((OptionsPageHost)_hosts[0]).FinishProviderSetup()) return;
             if (_stepIndex < _hosts.Length - 1)
             {
                 ShowStep(_stepIndex + 1);

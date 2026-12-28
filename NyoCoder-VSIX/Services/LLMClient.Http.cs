@@ -12,6 +12,8 @@ public partial class LLMClient
 {
     private LLMCompletionResponse SendHttpRequest(JObject payload, Action<string> outputCallback = null, Action<ToolHandler.ToolCall> toolCallCallback = null, Func<bool> stopRequested = null, Action startBlock = null)
     {
+        string llmEndpoint = provider.ServerUrl.Trim().TrimEnd('/');
+        string apiKey = provider.ApiKey;
         LLMCompletionResponse completionResponse = new LLMCompletionResponse
         {
             Content = string.Empty,

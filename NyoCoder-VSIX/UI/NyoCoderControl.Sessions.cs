@@ -369,35 +369,6 @@ namespace NyoCoder
         // ── Options and modes, for every chat ──────────────────────────
 
         /// <summary>
-        /// Options were saved: every chat's client is remade from them (server, key, model),
-        /// keeping its conversation; a busy chat's once its run is over. UI thread.
-        /// </summary>
-        private void OnOptionsSaved()
-        {
-            foreach (ChatSession session in _sessions.All)
-            {
-                if (session.IsRunning)
-                    session.ReloadPending = true;
-                else
-                    ReloadClient(session);
-            }
-        }
-
-        private static void ReloadClient(ChatSession session)
-        {
-            session.ReloadPending = false;
-            LLMClient old = session.Client;
-            string server = ConfigHandler.GetLlmServer();
-            if (old == null || TextNormalization.IsNullOrWhiteSpace(server))
-                return;   // A new chat makes its client on its first message.
-
-            LLMClient client = new LLMClient(server, ConfigHandler.GetApiKey() ?? string.Empty, ConfigHandler.GetModel() ?? string.Empty);
-            client.Conversation = old.Conversation;
-            client.SentOverheadChars = old.SentOverheadChars;
-            session.Client = client;
-        }
-
-        /// <summary>
         /// Modes were edited: a chat whose mode was deleted goes to Agent, and a saved idle one
         /// saves the change at once (a busy one with its turn). UI thread.
         /// </summary>

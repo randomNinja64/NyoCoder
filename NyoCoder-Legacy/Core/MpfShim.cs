@@ -73,6 +73,8 @@ namespace Microsoft.VisualStudio.Shell
         protected virtual IWin32Window Window { get { return null; } }
         public virtual void LoadSettingsFromStorage() { }
         public virtual void SaveSettingsToStorage() { }
+        protected virtual void OnClosed(EventArgs e) { }
+        internal void Close() { OnClosed(EventArgs.Empty); }
         internal Control Control { get { return (Control)Window; } }
     }
 
@@ -224,14 +226,14 @@ namespace Microsoft.VisualStudio.Shell
                     page.LoadSettingsFromStorage();
                     pages.Add(page);
 
-                    // "BuildErrorHandlingOptionsPage" -> "Build Error Handling"; "OptionsPage" -> "General"
+                    // "BuildErrorHandlingOptionsPage" -> "Build Error Handling"; "OptionsPage" -> "Providers"
                     string title = System.Text.RegularExpressions.Regex.Replace(
                         type.Name.Replace("OptionsPage", string.Empty), "(?<=[a-z])(?=[A-Z])", " ");
-                    TabPage tab = new TabPage(title.Length == 0 ? "General" : title);
+                    TabPage tab = new TabPage(title.Length == 0 ? "Providers" : title);
                     Control content = page.Control;
                     content.Dock = DockStyle.Fill;
                     tab.Controls.Add(content);
-                    // The requested page (General, from the menu item) goes first. Ordered in a
+                    // The requested page (Providers, from the menu item) goes first. Ordered in a
                     // list because TabPages.Insert drops the page before the handle exists.
                     ordered.Insert(type == optionsPageType ? 0 : ordered.Count, tab);
                 }

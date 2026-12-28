@@ -15,7 +15,7 @@ namespace NyoCoder
     [InstalledProductRegistration("#110", "#112", "1.0", IconResourceID = 400)]
     [ProvideMenuResource("Menus.ctmenu", 1)]
     [ProvideToolWindow(typeof(NyoCoderToolWindow))]
-    [ProvideOptionPage(typeof(OptionsPage), "NyoCoder", "General", 0, 0, true)]
+    [ProvideOptionPage(typeof(OptionsPage), "NyoCoder", "Providers", 0, 0, true)]
     [ProvideOptionPage(typeof(ContextOptionsPage), "NyoCoder", "Context", 0, 0, true)]
     [ProvideOptionPage(typeof(ToolsOptionsPage), "NyoCoder", "Tools", 0, 0, true)]
     [ProvideOptionPage(typeof(McpOptionsPage), "NyoCoder", "MCP", 0, 0, true)]

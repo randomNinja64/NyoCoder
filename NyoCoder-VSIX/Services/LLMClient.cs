@@ -9,9 +9,10 @@ public partial class LLMClient
 {
     internal Action<string> ImageReceived { get; set; }
 
-    private readonly string llmEndpoint;
-    private readonly string apiKey;
-    private readonly string model;
+    private const string MissingProvider = "Select a provider with a server URL for this mode in NyoCoder Options.";
+    private readonly bool useModeSettings;
+    private LlmProvider provider;
+    private string model;
 
     /// <summary>
     /// The conversation history for this LLM client instance.
@@ -24,54 +25,52 @@ public partial class LLMClient
     /// <summary>System prompt + tools as last sent, in characters; 0 before the first request.</summary>
     internal int SentOverheadChars { get; set; }
 
-    public LLMClient(string llmEndpoint, string key, string mdl)
+    internal LLMClient()
     {
-        this.llmEndpoint = (llmEndpoint ?? string.Empty).Trim().TrimEnd('/');
-        this.apiKey = key;
-        this.model = mdl;
-        this.Conversation = new List<ChatMessage>();
-
-        // Enable modern TLS protocols for HTTPS support
+        useModeSettings = true;
+        Conversation = new List<ChatMessage>();
         TlsConfig.EnsureModernProtocols();
     }
 
-    /// <summary>
-    /// Creates a new LLMClient instance from configuration.
-    /// Validates that the LLM Server is configured and shows a message box if invalid.
-    /// </summary>
-    /// <returns>New LLMClient instance if configuration is valid, null otherwise.</returns>
-    public static LLMClient CreateFromConfig()
+    public LLMClient(string llmEndpoint, string key, string mdl) : this()
+    {
+        useModeSettings = false;
+        provider = new LlmProvider { ServerUrl = llmEndpoint, ApiKey = key };
+        model = mdl;
+    }
+
+    // A title can still be running when the next turn switches providers.
+    internal LLMClient CreateTitleClient()
+    {
+        return new LLMClient(provider.ServerUrl, provider.ApiKey, model);
+    }
+
+    public static LLMClient CreateFromConfig(string modeId = ModeIds.Agent)
     {
         OnboardingWizardForm.ShowIfNeeded();
+        var client = new LLMClient();
+        if (client.SelectMode(modeId))
+            return client;
 
-        // Get configuration
-        string apiKey = ConfigHandler.GetApiKey();
-        string llmServer = ConfigHandler.GetLlmServer();
-        string model = ConfigHandler.GetModel();
+        MessageBox.Show(MissingProvider,
+            "NyoCoder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return null;
+    }
 
-        // Validate configuration - only LLM Server is required
-        if (TextNormalization.IsNullOrWhiteSpace(llmServer))
+    private bool SelectMode(string modeId)
+    {
+        if (useModeSettings)
         {
-            MessageBox.Show(
-                "Please configure the LLM Server in Tools > NyoCoder Options...",
-                "NyoCoder",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning);
-            return null;
+            var mode = ModeRegistry.Get(modeId);
+            var selected = ConfigHandler.GetProvider(mode.Provider);
+            if (selected == null || TextNormalization.IsNullOrWhiteSpace(selected.ServerUrl))
+                return false;
+            if (provider != selected || model != mode.Model)
+                ResetContextInjections();
+            provider = selected;
+            model = mode.Model ?? "";
         }
-
-        // Use empty string for optional values if not provided
-        if (TextNormalization.IsNullOrWhiteSpace(apiKey))
-        {
-            apiKey = "";
-        }
-        if (TextNormalization.IsNullOrWhiteSpace(model))
-        {
-            model = "";
-        }
-
-        // Create and return new LLM client
-        return new LLMClient(llmServer, apiKey, model);
+        return true;
     }
 
     /// <summary>Between a user message's hidden context and the text the user typed.</summary>
@@ -238,6 +237,13 @@ public partial class LLMClient
         Func<string> dequeueSteerMessage,
         Action startBlock)
     {
+        // Resolve once per turn, including background results and Plan handing off to Agent.
+        if (!SelectMode(modeId))
+        {
+            if (outputCallback != null) outputCallback(MissingProvider);
+            return;
+        }
+
         ChatBlockDisplayMode toolCallDisplay = ConfigHandler.GetToolCallDisplayMode();
         ChatBlockDisplayMode toolOutputDisplay = ConfigHandler.GetToolOutputDisplayMode();
         int maxConsecutiveFailedToolCalls = ConfigHandler.GetMaxConsecutiveFailedToolCalls();

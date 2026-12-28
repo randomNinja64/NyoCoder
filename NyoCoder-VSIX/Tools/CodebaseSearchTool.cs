@@ -78,7 +78,7 @@ namespace NyoCoder
             EmbeddingsClient client = EmbeddingsClient.CreateFromConfig();
             if (client == null)
             {
-                note = "Semantic search is not configured (set embeddings endpoint + model).";
+                note = "Semantic search is not configured (set embeddings provider + model).";
                 return null;
             }
             if (index.Vectors.Count == 0)

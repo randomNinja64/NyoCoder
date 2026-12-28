@@ -123,9 +123,8 @@ namespace NyoCoder
             EmbeddingsClient embeddings = TryCreateEmbeddings(ref semantic, ref embedError, warnOnMissing: true);
 
             string currentModel = ConfigHandler.GetEmbeddingsModel();
-            // If the embeddings model changed, existing vectors are incompatible: rebuild.
-            if (semantic && index.HasIndex &&
-                !string.Equals(index.Manifest.EmbeddingsModel, currentModel, StringComparison.Ordinal))
+            // If the embeddings model or server changed, existing vectors are incompatible: rebuild.
+            if (semantic && index.HasIndex && !index.Manifest.MatchesEmbeddings(currentModel, embeddings.Endpoint))
                 forceRebuild = true;
 
             bool rebuildAll = forceRebuild || !index.HasIndex;
@@ -257,6 +256,7 @@ namespace NyoCoder
                 // Recorded only here, after a whole sweep: a single-file update stamping them
                 // would hide a change from the next sweep.
                 index.Manifest.EmbeddingsModel = currentModel;
+                index.Manifest.EmbeddingsEndpoint = embeddings.Endpoint;
                 index.Manifest.IndexChunkLines = chunkLines;
                 index.Manifest.IndexChunkOverlap = overlap;
                 index.Manifest.EmbeddingsMaxChars = embedMaxChars;
@@ -284,12 +284,9 @@ namespace NyoCoder
             string embedError = null;
             EmbeddingsClient embeddings = TryCreateEmbeddings(ref semantic, ref embedError, warnOnMissing: false);
 
-            // The index was embedded with another model (or none): embedding this one file and
-            // recording the new model would hide the change from the next sweep, leaving vectors
-            // from two models side by side. Rebuild everything with the new model instead.
+            // A single-file update must never mix vectors from different models or servers.
             string currentModel = ConfigHandler.GetEmbeddingsModel();
-            if (semantic && index.HasIndex &&
-                !string.Equals(index.Manifest.EmbeddingsModel, currentModel, StringComparison.Ordinal))
+            if (semantic && index.HasIndex && !index.Manifest.MatchesEmbeddings(currentModel, embeddings.Endpoint))
             {
                 RunIndex(forceRebuild: true);
                 return;
@@ -340,6 +337,7 @@ namespace NyoCoder
                     return;
                 }
                 index.Manifest.EmbeddingsModel = currentModel;
+                index.Manifest.EmbeddingsEndpoint = embeddings.Endpoint;
             }
 
             index.Manifest.Files[path] = BuildManifestEntry(truncated, hash, mtime, symbols.Count, chunkCount);
@@ -412,7 +410,7 @@ namespace NyoCoder
 
             semantic = false;
             if (warnOnMissing)
-                error = "Embeddings endpoint/model not configured; built symbol index only.";
+                error = "Embeddings provider/model not configured; built symbol index only.";
             return null;
         }
 

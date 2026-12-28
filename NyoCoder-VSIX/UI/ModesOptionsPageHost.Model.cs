@@ -10,6 +10,7 @@ namespace NyoCoder
             ExternalToolRegistry.EnsureLoaded();
             PopulateToolList();
 
+            _selectedModeId = null;
             ModeRegistry.GetEditableSnapshot(out _builtInOverrides, out _customModes);
             RefreshModeList();
 
@@ -56,18 +57,32 @@ namespace NyoCoder
             _toolList.EndUpdate();
         }
 
-        private void RefreshModeList()
-        {
-            string preserveId = _selectedModeId;
-            _modeList.Items.Clear();
+        // The Providers page needs to include edits that have not been applied yet.
+        private static ModesOptionsPageHost _editor;
 
+        internal static List<ModeDefinition> ModesForProviderWarning()
+        {
+            if (_editor == null) return ModeRegistry.GetOrderedForDisplay();
+            _editor.CommitEditorToSelection();
+            return _editor.LocalModes();
+        }
+
+        private List<ModeDefinition> LocalModes()
+        {
             var localModes = new List<ModeDefinition>();
             foreach (string id in ModeIds.BuiltInOrder)
                 localModes.Add(GetResolvedMode(id));
             foreach (ModeDefinition mode in _customModes)
                 localModes.Add(mode.Clone());
 
-            foreach (ModeDefinition mode in ModeRegistry.OrderForDisplay(localModes))
+            return ModeRegistry.OrderForDisplay(localModes);
+        }
+
+        private void RefreshModeList()
+        {
+            string preserveId = _selectedModeId;
+            _modeList.Items.Clear();
+            foreach (ModeDefinition mode in LocalModes())
                 _modeList.Items.Add(new ModeListItem(mode.Id, mode.DisplayName));
 
             SelectModeInList(preserveId);
@@ -102,25 +117,7 @@ namespace NyoCoder
             if (custom != null)
                 return custom.Clone();
 
-            ModeDefinition defaults = ModeDefaults.CreateBuiltInDefault(id);
-            ModeDefinition overrideDef;
-            if (_builtInOverrides.TryGetValue(id, out overrideDef))
-            {
-                return new ModeDefinition
-                {
-                    Id = id,
-                    DisplayName = defaults.DisplayName,
-                    SystemPrompt = overrideDef.SystemPrompt ?? string.Empty,
-                    ToolPolicy = overrideDef.ToolPolicy,
-                    Tools = overrideDef.ToolPolicy == ModeToolPolicy.AllowList
-                        ? CloneTools(overrideDef.Tools, defaults.Tools)
-                        : new string[0],
-                    IsBuiltIn = true,
-                    MaxBackgroundJobs = overrideDef.MaxBackgroundJobs
-                };
-            }
-
-            return defaults;
+            return ModeRegistry.MergeBuiltIn(id, _builtInOverrides);
         }
 
         private ModeDefinition FindCustomMode(string id)
@@ -133,23 +130,19 @@ namespace NyoCoder
             return null;
         }
 
-        private static string[] CloneTools(string[] primary, string[] fallback)
-        {
-            if (primary != null && primary.Length > 0)
-                return (string[])primary.Clone();
-            if (fallback != null && fallback.Length > 0)
-                return (string[])fallback.Clone();
-            return new string[0];
-        }
-
         private void AddButton_Click(object sender, EventArgs e)
         {
             CommitEditorToSelection();
 
+            var agent = GetResolvedMode(ModeIds.Agent);
+            var providers = OptionsPageHost.AvailableProviders;
             var mode = new ModeDefinition
             {
                 Id = ModeRegistry.GenerateCustomModeId(_customModes),
                 DisplayName = "Custom Mode",
+                Provider = providers.Count == 1 ? providers[0].Name : agent.Provider,
+                Model = agent.Model,
+                ReasoningEffort = agent.ReasoningEffort,
                 SystemPrompt = string.Empty,
                 ToolPolicy = ModeToolPolicy.All,
                 Tools = new string[0],

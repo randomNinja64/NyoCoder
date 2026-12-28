@@ -37,7 +37,6 @@ namespace NyoCoder
             // Lives as long as the tool window, like the indexing status subscription.
             ConfigHandler.Saved += () => EditorService.BeginInvokeOnUIThread(() =>
             {
-                OnOptionsSaved();
                 if (HistoryPanel.Visibility == Visibility.Visible)
                     RefreshHistory();
             }, Dispatcher);
@@ -130,7 +129,7 @@ namespace NyoCoder
                     return;
                 SaveSession(session, llmClient);
                 if (firstReply != null)
-                    StartTitleGeneration(session, llmClient, typedMessage, firstReply);
+                    StartTitleGeneration(session, llmClient.CreateTitleClient(), typedMessage, firstReply);
             }, Dispatcher);
         }
 
@@ -281,9 +280,6 @@ namespace NyoCoder
                     UpdateInputControls();
                 else if (!session.DiscardTurn && _sessions.Contains(session))
                     session.HasUnseenReply = true;
-                // Options saved mid-run reach the chat now.
-                if (session.ReloadPending)
-                    ReloadClient(session);
                 OnSessionStateChanged(session);
 
                 // Results that finished after the turn's last look at them.
@@ -307,7 +303,8 @@ namespace NyoCoder
                 return;
             }
 
-            LLMClient client = LLMClient.CreateFromConfig();
+            string mode = HasMode(chat.Mode) ? chat.Mode : ModeIds.Agent;
+            LLMClient client = LLMClient.CreateFromConfig(mode);
             if (client == null)
                 return;
             client.Conversation = chat.Messages;
@@ -318,7 +315,7 @@ namespace NyoCoder
             session.ChatPath = path;
             session.Title = chat.Title;
             session.Workspace = chat.Workspace;
-            session.Mode = HasMode(chat.Mode) ? chat.Mode : ModeIds.Agent;
+            session.Mode = mode;
             session.SavedMode = session.Mode;
             session.Tokens.CurrentModeId = session.Mode;
             session.MessageDispatcher.BeginSession();

@@ -279,7 +279,7 @@ public static class ToolHandler
                     if (ExternalToolRegistry.HasTool(call.Name))
                     {
                         ExternalToolRegistry.ExecuteToolCall(call.Name, call.Arguments,
-                            out toolContent, out exitCode, out imageBase64, out imageMime);
+                            out toolContent, out exitCode, out imageBase64, out imageMime, modeId);
                         return true;
                     }
                     toolContent = "error: unknown tool '" + call.Name + "'.";

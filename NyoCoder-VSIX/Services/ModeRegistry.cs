@@ -137,7 +137,11 @@ namespace NyoCoder
 
         public static string GetSystemPrompt(string id)
         {
-            ModeDefinition mode = Get(id);
+            return GetSystemPrompt(Get(id));
+        }
+
+        internal static string GetSystemPrompt(ModeDefinition mode)
+        {
             if (!TextNormalization.IsNullOrWhiteSpace(mode.SystemPrompt))
                 return mode.SystemPrompt.Trim();
 
@@ -317,6 +321,9 @@ namespace NyoCoder
             return new ModeDefinition
             {
                 Id = id,
+                Provider = JsonString(obj, "provider"),
+                Model = JsonString(obj, "model"),
+                ReasoningEffort = JsonString(obj, "reasoningEffort"),
                 DisplayName = JsonString(obj, "displayName"),
                 SystemPrompt = JsonString(obj, "systemPrompt"),
                 ToolPolicy = toolPolicy,
@@ -351,6 +358,12 @@ namespace NyoCoder
             var obj = new JObject();
             if (includeId)
                 obj["id"] = mode.Id ?? string.Empty;
+            if (!string.IsNullOrEmpty(mode.Provider))
+                obj["provider"] = mode.Provider;
+            if (!string.IsNullOrEmpty(mode.Model))
+                obj["model"] = mode.Model;
+            if (!string.IsNullOrEmpty(mode.ReasoningEffort))
+                obj["reasoningEffort"] = mode.ReasoningEffort;
             if (!TextNormalization.IsNullOrWhiteSpace(mode.DisplayName))
                 obj["displayName"] = mode.DisplayName;
             if (!TextNormalization.IsNullOrWhiteSpace(mode.SystemPrompt))
@@ -372,7 +385,7 @@ namespace NyoCoder
             _resolved.Clear();
 
             foreach (string id in ModeIds.BuiltInOrder)
-                _resolved[id] = MergeBuiltIn(id);
+                _resolved[id] = MergeBuiltIn(id, _builtInOverrides);
 
             foreach (ModeDefinition custom in _customModes)
             {
@@ -381,50 +394,34 @@ namespace NyoCoder
             }
         }
 
-        private static ModeDefinition MergeBuiltIn(string id)
+        internal static ModeDefinition MergeBuiltIn(string id, Dictionary<string, ModeDefinition> overrides)
         {
             ModeDefinition defaults = ModeDefaults.CreateBuiltInDefault(id);
             ModeDefinition overrideDef;
-            if (!_builtInOverrides.TryGetValue(id, out overrideDef))
+            if (!overrides.TryGetValue(id, out overrideDef))
                 return defaults;
 
-            return new ModeDefinition
-            {
-                Id = id,
-                DisplayName = defaults.DisplayName,
-                SystemPrompt = overrideDef.SystemPrompt ?? string.Empty,
-                ToolPolicy = overrideDef.ToolPolicy,
-                Tools = overrideDef.ToolPolicy == ModeToolPolicy.AllowList
-                    ? GetEffectiveAllowList(overrideDef.Tools, defaults.Tools)
-                    : new string[0],
-                IsBuiltIn = true,
-                MaxBackgroundJobs = overrideDef.MaxBackgroundJobs
-            };
-        }
-
-        private static string[] GetEffectiveAllowList(string[] overrideTools, string[] defaultTools)
-        {
-            if (overrideTools != null && overrideTools.Length > 0)
-                return (string[])overrideTools.Clone();
-            if (defaultTools != null && defaultTools.Length > 0)
-                return (string[])defaultTools.Clone();
-            return new string[0];
+            var mode = overrideDef.Clone();
+            mode.Id = id;
+            mode.DisplayName = defaults.DisplayName;
+            mode.IsBuiltIn = true;
+            mode.SystemPrompt = mode.SystemPrompt ?? string.Empty;
+            if (mode.ToolPolicy != ModeToolPolicy.AllowList)
+                mode.Tools = new string[0];
+            else if (mode.Tools == null || mode.Tools.Length == 0)
+                mode.Tools = defaults.Tools ?? new string[0];
+            return mode;
         }
 
         private static ModeDefinition MergeCustom(ModeDefinition custom)
         {
-            return new ModeDefinition
-            {
-                Id = custom.Id,
-                DisplayName = TextNormalization.IsNullOrWhiteSpace(custom.DisplayName)
-                    ? custom.Id
-                    : custom.DisplayName.Trim(),
-                SystemPrompt = custom.SystemPrompt ?? string.Empty,
-                ToolPolicy = custom.ToolPolicy,
-                Tools = custom.Tools != null ? (string[])custom.Tools.Clone() : new string[0],
-                IsBuiltIn = false,
-                MaxBackgroundJobs = custom.MaxBackgroundJobs
-            };
+            var mode = custom.Clone();
+            mode.DisplayName = TextNormalization.IsNullOrWhiteSpace(custom.DisplayName)
+                ? custom.Id : custom.DisplayName.Trim();
+            mode.SystemPrompt = mode.SystemPrompt ?? string.Empty;
+            mode.Tools = mode.Tools ?? new string[0];
+            mode.IsBuiltIn = false;
+            return mode;
         }
 
         private static void ValidateForSave(

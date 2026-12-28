@@ -267,7 +267,7 @@ namespace NyoCoder
         /// Calls each package's context injector for packages that have at least
         /// one enabled tool, and returns all non-empty results for injection into the system prompt.
         /// </summary>
-        public static List<string> GetContextInjections(IEnumerable<string> enabledTools)
+        public static List<string> GetContextInjections(IEnumerable<string> enabledTools, string modeId)
         {
             var results = new List<string>();
 
@@ -289,7 +289,7 @@ namespace NyoCoder
                 if (!activeExecutables.Contains(kvp.Key))
                     continue;
 
-                string output = InvokeContextProvider(kvp.Key, kvp.Value);
+                string output = InvokeContextProvider(kvp.Key, kvp.Value, modeId);
                 if (!TextNormalization.IsNullOrWhiteSpace(output))
                     results.Add(output.Trim());
             }
@@ -297,14 +297,14 @@ namespace NyoCoder
             return results;
         }
 
-        private static string InvokeContextProvider(string executablePath, string commandName)
+        private static string InvokeContextProvider(string executablePath, string commandName, string modeId)
         {
             try
             {
                 JObject configObj = new JObject();
                 foreach (var kvp in _optionDefaults)
                     configObj[kvp.Key] = kvp.Value;
-                foreach (var kvp in ConfigHandler.GetAllValues())
+                foreach (var kvp in ConfigHandler.GetAllValues(modeId))
                     configObj[kvp.Key] = kvp.Value;
 
                 JObject stdinPayload = new JObject();
@@ -387,7 +387,7 @@ namespace NyoCoder
         /// Executes an external tool by spawning its process and communicating via stdin/stdout.
         /// </summary>
         public static void ExecuteToolCall(string toolName, string arguments, out string toolContent, out int exitCode,
-            out string imageBase64, out string imageMime)
+            out string imageBase64, out string imageMime, string modeId = ModeIds.Agent)
         {
             toolContent = "";
             exitCode = 0;
@@ -412,7 +412,7 @@ namespace NyoCoder
                 foreach (var kvp in _optionDefaults)
                     configObj[kvp.Key] = kvp.Value;
                 // Overlay with NyoCoder's own config values
-                foreach (var kvp in ConfigHandler.GetAllValues())
+                foreach (var kvp in ConfigHandler.GetAllValues(modeId))
                     configObj[kvp.Key] = kvp.Value;
 
                 JObject stdinPayload = new JObject();

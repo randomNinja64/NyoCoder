@@ -16,13 +16,13 @@ An extension targeting Visual Studio 2010-2015 that enables AI-assisted coding w
 
 ## Configuration (Options > NyoCoder Options...)
 
-On first use, if `%APPDATA%\NyoCoder\NyoCoder.ini` does not exist, a setup wizard walks through all options (defaults pre-selected). Settings can also be changed later via Tools → Options → NyoCoder.
+On first use, if `%APPDATA%\NyoCoder\NyoCoder.ini` does not exist, a setup wizard walks through initial configuration (defaults pre-selected). Settings can also be changed later via Tools → Options → NyoCoder.
 
-- **General**
-  - **API Key** - API key (if required by model provider)
-  - **LLM Server** (http(s)://ip:port/v1 or http(s)://url/v1) - URL for your AI endpoint.
-  - **Model** - Model to use
-  - **Reasoning Effort** - Amount of reasoning performed by a model (sent as `reasoning_effort` in API requests). Leave blank to use the API default. Supported values: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`.
+- **Providers**
+  - **Provider** - Add or delete providers
+  - **Type** - API type (default OpenAI-compatible Chat Completions)
+  - **API Key** - API key (if required)
+  - **LLM Server** - Server URL (e.g. `http://127.0.0.1:8080/v1`)
 - **Context**
   - **Context Window Size** - If known, can be set here to enable automatic context summarization when context fills.
   - **Max File Lines to Read** - Max number of lines that the AI can read from a file at a time (default: `500`)
@@ -40,6 +40,9 @@ On first use, if `%APPDATA%\NyoCoder\NyoCoder.ini` does not exist, a setup wizar
   - **Tool output display** - How tool results appear: **Shown**, **Collapsed**, or **Hidden** (default: Shown). Hidden shows `[tool output]` with the exit code only.
   - **Show confidence level for automatic approvals** - Include the approval confidence level in chat (default: on)
 - **Modes**
+  - **Provider** - Provider name (e.g. `HomeServer`)
+  - **Model** - Model name to use for text generation (if supported by the endpoint)
+  - **Reasoning Effort** - Reasoning effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`). Leave blank to use the API default.
   - **Display name** - Label shown in the mode dropdown
   - **System prompt** - System prompt for selected mode
   - **Tools** - **All** or **Allow list**; when **Allow list** is selected, the selected tools are allowed to be called in that mode (subject to global allow list)
@@ -60,9 +63,8 @@ On first use, if `%APPDATA%\NyoCoder\NyoCoder.ini` does not exist, a setup wizar
     - **Symbol** - offline symbol map
     - **Off** - grep only
   - **Embeddings**
-    - **Embeddings Endpoint** - OpenAI-compatible embeddings API URL (blank = use **LLM Server**)
+    - **Embeddings Provider** - Provider to use for embeddings (see **Providers**)
     - **Embeddings Model** - Embeddings model name (required for Semantic mode)
-    - **Embeddings API Key** - API key for the embeddings endpoint (blank = use **API Key**)
     - **Chunk Size** - Lines of code per embedding chunk (default: `60`)
     - **Max Characters per Embedding** - Maximum length of chunk to be embedded; single line chunks longer than this limit are omitted from being embedded (default: `2048`)
     - **Max Embedding Chunks** - Maximum number of text embedding chunks to store in the index in Semantic mode (default: `20000`)

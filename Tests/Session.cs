@@ -20,13 +20,16 @@ namespace NyoCoder
             Check("config.integer_fallback", () => { ConfigHandler.SetConfigValue("bad", "abc"); return ConfigHandler.GetConfigInt("bad", 4) == 4; });
             Check("config.persistence", () =>
             {
-                ConfigHandler.SetModel("local");
+                ConfigHandler.SetProviders(new[] { new LlmProvider { Name = "local.dev", ServerUrl = "http://localhost/v1", ApiKey = "abc=123" } });
                 ConfigHandler.SaveConfig();
-                ConfigHandler.SetModel("other");
+                ConfigHandler.SetProviders(new LlmProvider[0]);
                 ConfigHandler.ReloadConfig();
-                return ConfigHandler.GetModel() == "local";
+                var provider = ConfigHandler.GetProvider("");
+                return provider.Name == "local.dev" && provider.Type == "chat-completions"
+                    && ConfigHandler.GetProvider("LOCAL.DEV").ApiKey == "abc=123"
+                    && ConfigHandler.GetProvider("missing") == null
+                    && !ConfigHandler.GetAllValues().Any(p => p.Value == "abc=123");
             });
-            Check("config.effort", () => { ConfigHandler.SetReasoningEffort(" high "); return ConfigHandler.GetReasoningEffort() == "high"; });
             Check("config.index_fallback", () => ConfigHandler.ParseIndexingMode("bogus") == IndexingMode.Symbol);
             foreach (IndexingMode mode in Enum.GetValues(typeof(IndexingMode)))
                 Check("config.index_" + mode, () => { ConfigHandler.SetIndexingMode(mode); return ConfigHandler.GetIndexingMode() == mode; });

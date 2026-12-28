@@ -10,7 +10,9 @@ namespace NyoCoder
 {
     public class McpOptionsPageHost : OptionsPageHostBase
     {
-        private readonly ComboBox McpList = Choice(), McpTransport = Choice(), McpAuth = Choice();
+        private readonly ComboBox McpList = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly ComboBox McpTransport = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly ComboBox McpAuth = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly TextBox McpName = new TextBox(), McpCommand = new TextBox(), McpUrl = new TextBox();
         private readonly TextBox McpArgs = Lines(), McpEnv = Lines(), McpHeaders = Lines();
         private readonly TextBox McpBearer = new TextBox { UseSystemPasswordChar = true };
@@ -21,51 +23,10 @@ namespace NyoCoder
         private readonly Button McpRemove, McpTest, McpAuthenticate, McpSignOut;
         private readonly Control McpServerRow;
 
-        private static ComboBox Choice()
-        {
-            return new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        }
-
         private static TextBox Lines()
         {
             return new TextBox { Multiline = true, AcceptsReturn = true, WordWrap = false,
                 ScrollBars = ScrollBars.Both, Height = 72 };
-        }
-
-        private static Button ActionButton(string text, EventHandler click)
-        {
-            var button = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Margin = new Padding(6, 0, 0, 0) };
-            button.Click += click;
-            return button;
-        }
-
-        // Let the editor take the remaining width after the buttons have sized to their labels.
-        private static TableLayoutPanel WithButtons(Control editor, params Button[] buttons)
-        {
-            var row = new TableLayoutPanel { AutoSize = true, RowCount = 1, ColumnCount = buttons.Length + 1,
-                Anchor = AnchorStyles.Left | AnchorStyles.Right };
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            editor.Margin = Padding.Empty;
-            editor.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            row.Controls.Add(editor, 0, 0);
-            for (int i = 0; i < buttons.Length; i++)
-            {
-                row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-                row.Controls.Add(buttons[i], i + 1, 0);
-            }
-            return row;
-        }
-
-        private void Field(List<Control> group, string caption, Control editor)
-        {
-            var label = new Label { Text = caption, AutoSize = true };
-            editor.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            AddRow(label, new Padding(0, 0, 0, 4), true);
-            AddRow(editor, new Padding(0, 0, 0, 12), false);
-            if (group == null) return;
-            group.Add(label);
-            group.Add(editor);
         }
 
         public McpOptionsPageHost()

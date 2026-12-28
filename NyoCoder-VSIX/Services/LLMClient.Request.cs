@@ -32,7 +32,7 @@ public partial class LLMClient
                 sb.Append("\n\n").Append(instructions);
             if (SkillHandler.AnySkillToolEnabled(enabledTools))
                 sb.Append("\n\n").Append(SkillHandler.GetContext(enabledTools));
-            foreach (string injection in ExternalToolRegistry.GetContextInjections(enabledTools))
+            foreach (string injection in ExternalToolRegistry.GetContextInjections(enabledTools, modeId))
                 sb.Append("\n\n").Append(injection);
             _contextSnapshot = sb.ToString();
             _contextSnapshotKey = key;
@@ -152,7 +152,8 @@ public partial class LLMClient
         JArray messages = new JArray();
 
         // System message — includes mode-specific instructions and injected tool context
-        string systemPrompt = ContextEngine.GetSystemPrompt(modeId);
+        var mode = ModeRegistry.Get(modeId);
+        string systemPrompt = ModeRegistry.GetSystemPrompt(mode);
         if (includeContextInjections)
             systemPrompt += GetContextInjections(modeId);
 
@@ -203,9 +204,8 @@ public partial class LLMClient
 
         payload["stream"] = true;
 
-        string reasoningEffort = ConfigHandler.GetReasoningEffort();
-        if (!string.IsNullOrEmpty(reasoningEffort))
-            payload["reasoning_effort"] = reasoningEffort;
+        if (!string.IsNullOrEmpty(mode.ReasoningEffort))
+            payload["reasoning_effort"] = mode.ReasoningEffort;
 
         if (stopRequested != null && stopRequested())
         {

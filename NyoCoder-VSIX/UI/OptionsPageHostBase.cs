@@ -44,6 +44,68 @@ namespace NyoCoder
             this.Size = new Size(420, initialHeight);
         }
 
+        protected static void PopulateProviders(ComboBox list, List<LlmProvider> providers, string name)
+        {
+            list.Items.Clear();
+            list.Items.AddRange(providers.ToArray());
+            list.SelectedItem = providers.Find(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        protected static Button ActionButton(string text, EventHandler click)
+        {
+            var button = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = new Padding(6, 0, 0, 0) };
+            button.Click += click;
+            return button;
+        }
+
+        // Let the editor take the remaining width after the buttons have sized to their labels.
+        protected static TableLayoutPanel WithButtons(Control editor, params Button[] buttons)
+        {
+            var row = new TableLayoutPanel { AutoSize = true, RowCount = 1, ColumnCount = buttons.Length + 1,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            editor.Margin = Padding.Empty;
+            editor.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            row.Controls.Add(editor, 0, 0);
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                row.Controls.Add(buttons[i], i + 1, 0);
+            }
+            return row;
+        }
+
+        protected void Field(List<Control> group, string caption, Control editor)
+        {
+            var label = new Label { Text = caption, AutoSize = true };
+            editor.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            AddRow(label, new Padding(0, 0, 0, 4), true);
+            AddRow(editor, new Padding(0, 0, 0, 12), false);
+            if (group == null) return;
+            group.Add(label);
+            group.Add(editor);
+        }
+
+        protected Control ModelRow(TextBox model, Func<LlmProvider> selected)
+        {
+            return WithButtons(model, ActionButton("Model List", delegate
+            {
+                var provider = selected();
+                if (provider == null || TextNormalization.IsNullOrWhiteSpace(provider.ServerUrl))
+                {
+                    MessageBox.Show(this, "Select a provider before listing models.",
+                        "Model List", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                using (var dialog = new ModelChooserDialog(provider.ServerUrl.Trim(), provider.ApiKey, model.Text))
+                {
+                    if (dialog.ShowDialog(this) == DialogResult.OK && !string.IsNullOrEmpty(dialog.SelectedModel))
+                        model.Text = dialog.SelectedModel;
+                }
+            }));
+        }
+
         /// <summary>Creates a bold section-title Label.</summary>
         protected Label MakeSectionTitle(string text)
         {

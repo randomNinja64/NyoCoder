@@ -24,6 +24,16 @@ namespace NyoCoder
             LoadEditor(GetResolvedMode(item.Id));
         }
 
+        private void RefreshProviders(string name)
+        {
+            var providers = OptionsPageHost.AvailableProviders;
+            if (string.IsNullOrEmpty(name))
+                name = providers.Count == 1 ? providers[0].Name : GetResolvedMode(ModeIds.Agent).Provider;
+            PopulateProviders(_provider, providers, name);
+            if (_provider.SelectedIndex < 0 && !string.IsNullOrEmpty(name))
+                _provider.SelectedIndex = _provider.Items.Add(name);
+        }
+
         private void LoadEditor(ModeDefinition mode)
         {
             _loadingEditor = true;
@@ -32,6 +42,9 @@ namespace NyoCoder
                 bool isBuiltIn = ModeRegistry.IsBuiltInId(mode.Id);
                 _displayNameBox.Text = mode.DisplayName ?? string.Empty;
                 _displayNameBox.ReadOnly = isBuiltIn;
+                RefreshProviders(mode.Provider);
+                _model.Text = mode.Model ?? "";
+                _effort.SelectedItem = mode.ReasoningEffort ?? "";
 
                 string prompt = isBuiltIn && TextNormalization.IsNullOrWhiteSpace(mode.SystemPrompt)
                     ? ModeDefaults.GetDefaultSystemPrompt(mode.Id)
@@ -61,6 +74,9 @@ namespace NyoCoder
             try
             {
                 _selectedModeId = null;
+                _provider.Items.Clear();
+                _model.Clear();
+                _effort.SelectedIndex = 0;
                 _displayNameBox.Clear();
                 _displayNameBox.ReadOnly = true;
                 _promptBox.Clear();
@@ -98,6 +114,9 @@ namespace NyoCoder
                 if (existing != null)
                 {
                     existing.DisplayName = edited.DisplayName;
+                    existing.Provider = edited.Provider;
+                    existing.Model = edited.Model;
+                    existing.ReasoningEffort = edited.ReasoningEffort;
                     existing.SystemPrompt = edited.SystemPrompt;
                     existing.ToolPolicy = edited.ToolPolicy;
                     existing.Tools = edited.Tools;
@@ -120,6 +139,9 @@ namespace NyoCoder
 
             return new ModeDefinition
             {
+                Provider = _provider.Text,
+                Model = _model.Text.Trim(),
+                ReasoningEffort = _effort.Text,
                 DisplayName = _displayNameBox.Text != null ? _displayNameBox.Text.Trim() : string.Empty,
                 SystemPrompt = string.IsNullOrEmpty(_promptBox.Text)
                     ? string.Empty
@@ -133,6 +155,10 @@ namespace NyoCoder
 
         private bool IsBuiltInAtDefaults(string id, ModeDefinition edited)
         {
+            if (!string.IsNullOrEmpty(edited.Provider) || !string.IsNullOrEmpty(edited.Model) ||
+                !string.IsNullOrEmpty(edited.ReasoningEffort))
+                return false;
+
             string defaultPrompt = ModeDefaults.GetDefaultSystemPrompt(id);
             string editedPrompt = edited.SystemPrompt != null ? edited.SystemPrompt.Trim() : string.Empty;
             if (!string.Equals(editedPrompt, defaultPrompt, StringComparison.Ordinal))
@@ -173,9 +199,8 @@ namespace NyoCoder
             bool allowList = _allowListRadio.Checked;
             _toolList.Enabled = allowList;
             _toolList.Visible = allowList;
-            // The prompt row takes whatever the list doesn't.
             if (_editorLayout != null)
-                _editorLayout.RowStyles[5] = new RowStyle(SizeType.Absolute, allowList ? ToolListHeight : 0);
+                _editorLayout.RowStyles[6] = new RowStyle(SizeType.Absolute, allowList ? ToolListHeight : 0);
         }
 
         private void ToolPolicy_Changed(object sender, EventArgs e)

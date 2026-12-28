@@ -1,10 +1,27 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace NyoCoder
 {
+	public class LlmProvider
+	{
+		public string Name { get; set; }
+		public string Type { get; set; }
+		public string ServerUrl { get; set; }
+		public string ApiKey { get; set; }
+
+		public LlmProvider()
+		{
+			Name = ServerUrl = ApiKey = "";
+			Type = "chat-completions";
+		}
+
+		public override string ToString() { return Name; }
+	}
+
 	public class ConfigHandler
 	{
 		private static Dictionary<string, string> configMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -49,6 +66,7 @@ namespace NyoCoder
 		private static void LoadFromDisk()
 		{
 			configMap = LoadIni(configFilePath);
+			_providers = ReadProviders();
 		}
 
 		/// <summary>Raised after the options are saved, so open UI can follow them.</summary>
@@ -108,22 +126,72 @@ namespace NyoCoder
 			return list;
 		}
 
-		/// <summary>
-		/// Returns all config key/value pairs. Used by ExternalToolRegistry to pass
-		/// config to external tool processes via stdin.
-		/// </summary>
-		public static IEnumerable<KeyValuePair<string, string>> GetAllValues()
+		// External tools receive only the requesting mode's connection, never the provider list.
+		public static IEnumerable<KeyValuePair<string, string>> GetAllValues(string modeId = null)
 		{
-			return configMap;
+			var values = configMap.Where(pair => !IsProviderKey(pair.Key))
+				.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+			if (modeId != null)
+			{
+				var mode = ModeRegistry.Get(modeId);
+				var provider = GetProvider(mode.Provider) ?? new LlmProvider();
+				values["llmserver"] = provider.ServerUrl;
+				values["apiKey"] = provider.ApiKey;
+				values["model"] = mode.Model ?? "";
+				values["reasoningeffort"] = mode.ReasoningEffort ?? "";
+			}
+			return values;
 		}
 
 		// -------------------------------------------------------------------------
 		// Typed property getters/setters
 		// -------------------------------------------------------------------------
 
-		public static string GetApiKey()    { return GetConfigValue("apiKey"); }
-		public static string GetLlmServer() { return GetConfigValue("llmserver"); }
-		public static string GetModel()     { return GetConfigValue("model"); }
+		private static bool IsProviderKey(string key)
+		{
+			return key.StartsWith("provider.", StringComparison.OrdinalIgnoreCase);
+		}
+
+		public static List<LlmProvider> ReadProviders()
+		{
+			var providers = new List<LlmProvider>();
+			foreach (string key in configMap.Keys.Where(IsProviderKey))
+			{
+				int dot = key.LastIndexOf('.');
+				if (dot <= "provider.".Length || !key.EndsWith(".llmserver", StringComparison.OrdinalIgnoreCase))
+					continue;
+				string prefix = key.Substring(0, dot + 1);
+				var provider = new LlmProvider { Name = key.Substring("provider.".Length, dot - "provider.".Length) };
+				provider.Type = GetConfigValue(prefix + "type", provider.Type);
+				provider.ServerUrl = configMap[key];
+				provider.ApiKey = GetConfigValue(prefix + "apikey");
+				providers.Add(provider);
+			}
+			return providers;
+		}
+
+		public static void SetProviders(IEnumerable<LlmProvider> providers)
+		{
+			foreach (string key in configMap.Keys.Where(IsProviderKey).ToArray())
+				configMap.Remove(key);
+			foreach (var provider in providers)
+			{
+				string prefix = "provider." + provider.Name + ".";
+				SetConfigValue(prefix + "type", provider.Type);
+				configMap[prefix + "llmserver"] = provider.ServerUrl;
+				SetConfigValue(prefix + "apikey", provider.ApiKey);
+			}
+			_providers = ReadProviders();
+		}
+
+		private static List<LlmProvider> _providers = new List<LlmProvider>();
+
+		public static LlmProvider GetProvider(string name)
+		{
+			if (string.IsNullOrEmpty(name) && _providers.Count == 1)
+				return _providers[0];
+			return _providers.Find(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+		}
 
 		public static int MaxReadLines
 		{
@@ -205,21 +273,6 @@ namespace NyoCoder
 			SetConfigValue("selfImprovement", value ? "1" : "0");
 		}
 
-		public static void SetApiKey(string value)
-		{
-			SetConfigValue("apiKey", value);
-		}
-
-		public static void SetLlmServer(string value)
-		{
-			SetConfigValue("llmserver", value);
-		}
-
-		public static void SetModel(string value)
-		{
-			SetConfigValue("model", value);
-		}
-
 		public static void SetMaxReadLines(int value)
 		{
 			if (value <= 0) return;
@@ -242,19 +295,6 @@ namespace NyoCoder
 		{
 			int? stored = (value.HasValue && value.Value > 0) ? value : (int?)null;
 			SetConfigValue("contextWindowSize", stored.HasValue ? stored.Value.ToString() : null);
-		}
-
-		/// <summary>
-		/// Returns the configured reasoning effort for supported models, or empty for API default.
-		/// </summary>
-		public static string GetReasoningEffort()
-		{
-			return GetConfigValue("reasoningeffort");
-		}
-
-		public static void SetReasoningEffort(string value)
-		{
-			SetConfigValue("reasoningeffort", TextNormalization.IsNullOrWhiteSpace(value) ? null : value.Trim());
 		}
 
 	// -------------------------------------------------------------------------
@@ -485,35 +525,14 @@ namespace NyoCoder
 			SetConfigValue("indexingMode", mode.ToString().ToLowerInvariant());
 		}
 
-		/// <summary>Raw configured embeddings endpoint (may be empty). Used by the options UI.</summary>
-		public static string GetEmbeddingsEndpointRaw()
+		public static LlmProvider GetEmbeddingsProvider()
 		{
-			return GetConfigValue("embeddingsEndpoint");
-		}
-
-		/// <summary>Effective embeddings endpoint: configured value, or the main LLM server if blank.</summary>
-		public static string GetEmbeddingsEndpoint()
-		{
-			string endpoint = GetConfigValue("embeddingsEndpoint");
-			return TextNormalization.IsNullOrWhiteSpace(endpoint) ? GetLlmServer() : endpoint.Trim();
+			return GetProvider(GetConfigValue("embeddingsProvider"));
 		}
 
 		public static string GetEmbeddingsModel()
 		{
 			return GetConfigValue("embeddingsModel");
-		}
-
-		/// <summary>Effective embeddings API key: dedicated key, or the main API key if blank.</summary>
-		public static string GetEmbeddingsApiKey()
-		{
-			string key = GetConfigValue("embeddingsApiKey");
-			return TextNormalization.IsNullOrWhiteSpace(key) ? GetApiKey() : key.Trim();
-		}
-
-		/// <summary>Raw configured embeddings API key (may be empty). Used by the options UI.</summary>
-		public static string GetEmbeddingsApiKeyRaw()
-		{
-			return GetConfigValue("embeddingsApiKey");
 		}
 
 		public static bool GetIndexOnSolutionOpen()
@@ -799,15 +818,14 @@ namespace NyoCoder
 				var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 				bool firstSection = true;
 
-				AppendSection(lines, ref firstSection, "General", config, written,
-					"apiKey", "llmserver", "model", "reasoningeffort");
+				AppendSection(lines, ref firstSection, "Providers", config, written, config.Keys.Where(IsProviderKey).ToArray());
 				AppendSection(lines, ref firstSection, "Context", config, written,
 					"autoRag", "chatHistoryLimit", "chatTitlesByModel", "contextWindowSize", "maxFileContentLength",
 					"maxContextImages", "maxOpenFilesInContext", "maxReadLines");
 				AppendSection(lines, ref firstSection, "Appearance", config, written,
 					"markdownparsing", "mermaiddiagrams", "thinkingdisplay", "toolcalldisplay", "tooloutputdisplay");
 				AppendSection(lines, ref firstSection, "Indexing", config, written,
-					"indexingMode", "embeddingsEndpoint", "embeddingsModel", "embeddingsApiKey",
+					"indexingMode", "embeddingsProvider", "embeddingsModel",
 					"embeddingsMaxChars",
 					"indexOnSolutionOpen", "indexOnSave", "indexChunkLines", "indexChunkOverlap",
 					"indexMaxChunksTotal");

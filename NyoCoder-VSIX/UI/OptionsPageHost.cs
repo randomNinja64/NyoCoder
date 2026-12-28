@@ -1,165 +1,180 @@
 using System;
-using System.Drawing;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace NyoCoder
 {
     public class OptionsPageHost : OptionsPageHostBase
     {
-        private static readonly string[] ReasoningEffortOptions =
-        {
-            "", "none", "minimal", "low", "medium", "high", "xhigh"
-        };
+        private readonly ComboBox _list = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly ComboBox _type = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        private readonly TextBox _name = new TextBox(), _url = new TextBox(), _model = new TextBox();
+        private readonly TextBox _key = new TextBox { UseSystemPasswordChar = true };
+        private readonly Button _delete;
+        private readonly bool _setup;
+        private List<LlmProvider> _providers;
+        private static List<LlmProvider> _preview;
 
-        private Label lblApiKey;
-        private TextBox txtApiKey;
-        private Label lblLlmServer;
-        private TextBox txtLlmServer;
-        private Label lblModel;
-        private TextBox txtModel;
-        private Button btnModelList;
-        private Label lblReasoningEffort;
-        private ComboBox cboReasoningEffort;
-
-        public OptionsPageHost()
+        internal static List<LlmProvider> AvailableProviders
         {
-            InitializeComponent();
+            get { return _preview ?? ConfigHandler.ReadProviders(); }
         }
 
-        private void InitializeComponent()
+        public OptionsPageHost() : this(false) { }
+
+        internal OptionsPageHost(bool setup)
         {
-            this.SuspendLayout();
-            InitLayout(320);
+            _setup = setup;
+            SuspendLayout();
+            InitLayout();
+            _delete = ActionButton("Delete", DeleteProvider);
+            if (setup)
+                Field(null, "Provider name:", _name);
+            else
+            {
+                AddRow(MakeSectionTitle("Providers"), new Padding(0, 0, 0, 12), false);
+                Field(null, "Provider:", WithButtons(_list, ActionButton("Add", AddProvider), _delete));
+            }
 
-            this.lblApiKey = new Label();
-            this.lblApiKey.AutoSize = true;
-            this.lblApiKey.Text = "API Key:";
+            _type.Items.Add("OpenAI-compatible Chat Completions");
+            _type.SelectedIndex = 0;
+            Field(null, "Type:", _type);
+            Field(null, setup ? "URL:" : "LLM Server URL (http(s)://url/v1):", _url);
+            Field(null, "API Key:", _key);
+            if (setup)
+                Field(null, "Model:", ModelRow(_model, () => Selected));
 
-            this.txtApiKey = new TextBox();
-            this.txtApiKey.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            this.txtApiKey.UseSystemPasswordChar = true;
-
-            this.lblLlmServer = new Label();
-            this.lblLlmServer.AutoSize = true;
-            this.lblLlmServer.Text = "LLM Server (OpenAI Compatible; http(s)://url/v1):";
-
-            this.txtLlmServer = new TextBox();
-            this.txtLlmServer.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-
-            this.lblModel = new Label();
-            this.lblModel.AutoSize = true;
-            this.lblModel.Text = "Model:";
-
-            this.txtModel = new TextBox();
-            this.txtModel.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            this.txtModel.Margin = new Padding(0, 0, 6, 0);
-
-            this.btnModelList = new Button();
-            this.btnModelList.Text = "Model List";
-            this.btnModelList.AutoSize = true;
-            this.btnModelList.Anchor = AnchorStyles.Left;
-            this.btnModelList.Margin = new Padding(0);
-            this.btnModelList.FlatStyle = FlatStyle.System;
-            this.btnModelList.Click += OnModelListClick;
-
-            TableLayoutPanel modelRow = new TableLayoutPanel();
-            modelRow.AutoSize = true;
-            modelRow.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            modelRow.ColumnCount = 2;
-            modelRow.RowCount = 1;
-            modelRow.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            modelRow.Margin = new Padding(0);
-            modelRow.Padding = new Padding(0);
-            modelRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            modelRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            modelRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            modelRow.Controls.Add(this.txtModel, 0, 0);
-            modelRow.Controls.Add(this.btnModelList, 1, 0);
-
-            this.lblReasoningEffort = new Label();
-            this.lblReasoningEffort.AutoSize = true;
-            this.lblReasoningEffort.Text = "Reasoning Effort:";
-
-            this.cboReasoningEffort = new ComboBox();
-            this.cboReasoningEffort.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            this.cboReasoningEffort.DropDownStyle = ComboBoxStyle.DropDownList;
-            foreach (string option in ReasoningEffortOptions)
-                this.cboReasoningEffort.Items.Add(option);
-
-            AddRow(MakeSectionTitle("Options"), new Padding(0, 0, 0, 12), false);
-            AddRow(this.lblApiKey, new Padding(0, 0, 0, 4), true);
-            AddRow(this.txtApiKey, new Padding(0, 0, 0, 12), false);
-            AddRow(this.lblLlmServer, new Padding(0, 0, 0, 4), true);
-            AddRow(this.txtLlmServer, new Padding(0, 0, 0, 12), false);
-            AddRow(this.lblModel, new Padding(0, 0, 0, 4), true);
-            AddRow(modelRow, new Padding(0, 0, 0, 12), false);
-            AddRow(this.lblReasoningEffort, new Padding(0, 0, 0, 4), true);
-            AddRow(this.cboReasoningEffort, new Padding(0, 0, 0, 0), false);
-
-            this.ResumeLayout(false);
-            this.PerformLayout();
+            _list.SelectedIndexChanged += delegate { ShowProvider(); };
+            _url.TextChanged += delegate { if (Selected != null) Selected.ServerUrl = _url.Text.Trim(); };
+            _key.TextChanged += delegate { if (Selected != null) Selected.ApiKey = _key.Text; };
+            ResumeLayout(true);
             UpdateWrappingWidths();
         }
 
-        public string ApiKey
-        {
-            get { return txtApiKey.Text; }
-            set { txtApiKey.Text = value ?? string.Empty; }
-        }
+        private LlmProvider Selected { get { return _list.SelectedItem as LlmProvider; } }
 
-        public string LlmServer
+        private void ShowProvider()
         {
-            get { return txtLlmServer.Text; }
-            set { txtLlmServer.Text = value ?? string.Empty; }
-        }
-
-        public string Model
-        {
-            get { return txtModel.Text; }
-            set { txtModel.Text = value ?? string.Empty; }
-        }
-
-        public string ReasoningEffort
-        {
-            get { return cboReasoningEffort.Text; }
-            set { cboReasoningEffort.Text = value ?? string.Empty; }
+            var provider = Selected;
+            _delete.Enabled = _type.Enabled = _url.Enabled = _key.Enabled = provider != null;
+            _url.Text = provider != null ? provider.ServerUrl : "";
+            _key.Text = provider != null ? provider.ApiKey : "";
         }
 
         public override void LoadFromConfig()
         {
-            ApiKey = ConfigHandler.GetApiKey();
-            LlmServer = ConfigHandler.GetLlmServer();
-            Model = ConfigHandler.GetModel();
-            ReasoningEffort = ConfigHandler.GetReasoningEffort();
+            _providers = _setup ? new List<LlmProvider> { new LlmProvider() } : ConfigHandler.ReadProviders();
+            _list.Items.Clear();
+            _list.Items.AddRange(_providers.ToArray());
+            _list.SelectedIndex = _providers.Count > 0 ? 0 : -1;
+            if (Selected == null) ShowProvider();
+            if (!_setup) _preview = _providers;
+        }
+
+        internal void EndPreview()
+        {
+            if (_preview == _providers) _preview = null;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) EndPreview();
+            base.Dispose(disposing);
         }
 
         public override void SaveToConfig()
         {
-            ConfigHandler.SetApiKey(ApiKey);
-            ConfigHandler.SetLlmServer(LlmServer);
-            ConfigHandler.SetModel(Model);
-            ConfigHandler.SetReasoningEffort(ReasoningEffort);
+            ConfigHandler.SetProviders(_providers);
+            if (!_setup) return;
+
+            Dictionary<string, ModeDefinition> overrides;
+            List<ModeDefinition> custom;
+            ModeRegistry.GetEditableSnapshot(out overrides, out custom);
+            foreach (string id in ModeIds.BuiltInOrder)
+            {
+                var mode = ModeRegistry.Get(id);
+                mode.Provider = Selected.Name;
+                mode.Model = _model.Text.Trim();
+                overrides[id] = mode;
+            }
+            ModeRegistry.Save(overrides, custom);
         }
 
-        private void OnModelListClick(object sender, EventArgs e)
+        private bool ValidName(string name)
         {
-            string baseUrl = LlmServer != null ? LlmServer.Trim() : string.Empty;
-            if (string.IsNullOrEmpty(baseUrl))
-            {
-                MessageBox.Show(
-                    this,
-                    "Enter an LLM server URL before listing models.",
-                    "Model List",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-                return;
-            }
+            string error = null;
+            if (name.Length == 0) error = "Enter a provider name.";
+            else if (name.Contains("=")) error = "Provider names cannot contain '='.";
+            else if (!_setup && _providers.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+                error = "That provider already exists.";
+            if (error == null) return true;
+            MessageBox.Show(this, error, "Provider", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
+        }
 
-            using (ModelChooserDialog dialog = new ModelChooserDialog(baseUrl, ApiKey, Model))
+        internal bool FinishProviderSetup()
+        {
+            string name = _name.Text.Trim();
+            if (!ValidName(name)) return false;
+            if (Selected.ServerUrl.Length == 0)
             {
-                if (dialog.ShowDialog(this) == DialogResult.OK && !string.IsNullOrEmpty(dialog.SelectedModel))
-                    Model = dialog.SelectedModel;
+                MessageBox.Show(this, "Enter a server URL.", "Provider", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
             }
+            Selected.Name = name;
+            _preview = _providers;
+            return true;
+        }
+
+        private void AddProvider(object sender, EventArgs e)
+        {
+            using (var dialog = new Form { Text = "Add Provider", FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false,
+                ShowInTaskbar = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(10) })
+            {
+                var name = new TextBox { Width = DpiScale.Px(260) };
+                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+                var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown };
+                panel.Controls.Add(new Label { Text = "Provider name:", AutoSize = true });
+                panel.Controls.Add(name);
+                var buttons = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right };
+                buttons.Controls.AddRange(new Control[] { ok, cancel });
+                panel.Controls.Add(buttons);
+                dialog.Controls.Add(panel);
+                dialog.AcceptButton = ok;
+                dialog.CancelButton = cancel;
+                do
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                } while (!ValidName(name.Text.Trim()));
+
+                var provider = new LlmProvider { Name = name.Text.Trim() };
+                _providers.Add(provider);
+                _list.Items.Add(provider);
+                _list.SelectedItem = provider;
+                _url.Focus();
+            }
+        }
+
+        private void DeleteProvider(object sender, EventArgs e)
+        {
+            var provider = Selected;
+            if (provider == null) return;
+            var affected = ModesOptionsPageHost.ModesForProviderWarning()
+                .Where(m => string.Equals(m.Provider, provider.Name, StringComparison.OrdinalIgnoreCase)
+                    || (string.IsNullOrEmpty(m.Provider) && _providers.Count == 1))
+                .Select(m => m.DisplayName).ToArray();
+            string warning = "Delete provider '" + provider.Name + "'?";
+            if (affected.Length > 0)
+                warning += "\n\nThis provider is currently used in the following modes:\n" + string.Join(", ", affected);
+            if (MessageBox.Show(this, warning, "Delete Provider", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            _providers.Remove(provider);
+            _list.Items.Remove(provider);
+            if (_providers.Count > 0) _list.SelectedIndex = 0;
+            else ShowProvider();
         }
     }
 }

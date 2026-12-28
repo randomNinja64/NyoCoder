@@ -109,9 +109,6 @@ namespace NyoCoder
         /// <summary>When the chat was last shown: past the open-chat limit, the least recent idle one is closed first.</summary>
         public DateTime LastShown { get; set; }
 
-        /// <summary>Options were saved while the chat was busy: its client is remade from them once the run is over.</summary>
-        public bool ReloadPending { get; set; }
-
         /// <summary>Waiting for the user: an approval, a question or a plan review.</summary>
         public bool IsWaiting
         {

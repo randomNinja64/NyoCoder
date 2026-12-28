@@ -19,7 +19,7 @@
   </Addin>
   <ToolsOptionsPage>
     <Category Name="NyoCoder">
-      <SubCategory Name="General">
+      <SubCategory Name="Providers">
         <Assembly>NyoCoder-Legacy\NyoCoder-Legacy.dll</Assembly>
         <FullClassName>NyoCoder.GeneralOptionsControl</FullClassName>
       </SubCategory>
